@@ -154,10 +154,20 @@ class BrokerShell extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (leading != null) ...[
-                leading!,
+                FadeSlideIn(
+                  key: ValueKey('lead|$title'),
+                  duration: const Duration(milliseconds: 450),
+                  offset: const Offset(-12, 0),
+                  child: leading!,
+                ),
                 const SizedBox(height: 4),
               ],
-              Row(
+              // Keyed by title so the header plays again on every new page.
+              FadeSlideIn(
+                key: ValueKey('head|$title'),
+                duration: const Duration(milliseconds: 600),
+                offset: const Offset(0, 14),
+                child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
@@ -185,6 +195,7 @@ class BrokerShell extends StatelessWidget {
                     _avatar(),
                   ],
                 ],
+              ),
               ),
               const SizedBox(height: 24),
               child,
@@ -305,11 +316,13 @@ class _NavItem extends StatelessWidget {
                   left: 0,
                   top: 10,
                   bottom: 10,
-                  child: Container(
-                    width: 3,
-                    decoration: BoxDecoration(
-                      color: AppColors.brass,
-                      borderRadius: BorderRadius.circular(2),
+                  child: _GrowBar(
+                    child: Container(
+                      width: 3,
+                      decoration: BoxDecoration(
+                        color: AppColors.brass,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
                   ),
                 ),
@@ -320,7 +333,14 @@ class _NavItem extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Icon(section.icon, size: 20, color: color),
+                    // The icon of the page you just opened pops in.
+                    if (selected)
+                      PopIn(
+                        duration: const Duration(milliseconds: 450),
+                        child: Icon(section.icon, size: 20, color: color),
+                      )
+                    else
+                      Icon(section.icon, size: 20, color: color),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
@@ -338,6 +358,29 @@ class _NavItem extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Grows the brass marker of the active menu item from the middle outwards.
+class _GrowBar extends StatelessWidget {
+  const _GrowBar({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (reduceMotion(context)) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOutCubic,
+      child: child,
+      builder: (context, v, child) => Transform(
+        alignment: Alignment.center,
+        transform: Matrix4.diagonal3Values(1, v, 1),
+        child: child,
       ),
     );
   }

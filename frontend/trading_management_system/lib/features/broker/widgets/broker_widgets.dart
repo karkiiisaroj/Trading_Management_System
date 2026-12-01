@@ -6,28 +6,71 @@ import '../data/broker_models.dart';
 
 /// Card used all over the broker area: surface fill, border, 18 radius.
 /// It is a [Material] so ink effects on rows inside it show up.
-class BrokerCard extends StatelessWidget {
+class BrokerCard extends StatefulWidget {
   const BrokerCard({
     super.key,
     required this.child,
     this.padding = EdgeInsets.zero,
     this.color = AppColors.surface,
+    this.hoverLift = false,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final Color color;
 
+  /// Lifts the card 3px with a brass border while a mouse is over it.
+  final bool hoverLift;
+
+  @override
+  State<BrokerCard> createState() => _BrokerCardState();
+}
+
+class _BrokerCardState extends State<BrokerCard> {
+  bool _hover = false;
+
+  void _setHover(bool value) {
+    if (_hover != value && mounted) setState(() => _hover = value);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: color,
+    final radius = BorderRadius.circular(AppRadius.lg);
+    final raised = widget.hoverLift && _hover && !reduceMotion(context);
+
+    final card = Material(
+      color: widget.color,
       clipBehavior: Clip.antiAlias,
+      animationDuration: const Duration(milliseconds: 220),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        side: const BorderSide(color: AppColors.border),
+        borderRadius: radius,
+        side: BorderSide(color: raised ? AppColors.brass : AppColors.border),
       ),
-      child: Padding(padding: padding, child: child),
+      child: Padding(padding: widget.padding, child: widget.child),
+    );
+    if (!widget.hoverLift) return card;
+
+    return MouseRegion(
+      onEnter: (_) => _setHover(true),
+      onExit: (_) => _setHover(false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: const Cubic(.2, .8, .2, 1),
+        transform: Matrix4.translationValues(0, raised ? -3.0 : 0.0, 0),
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: raised
+              ? const [
+                  BoxShadow(
+                    color: Color(0x4D000000),
+                    blurRadius: 26,
+                    offset: Offset(0, 12),
+                  ),
+                ]
+              : const [],
+        ),
+        child: card,
+      ),
     );
   }
 }
@@ -47,13 +90,16 @@ class BrokerCircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final button = Material(
-      color: AppColors.surface,
-      shape: const CircleBorder(side: BorderSide(color: AppColors.border)),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(width: 44, height: 44, child: Center(child: child)),
+    final button = PressScale(
+      scale: 0.92,
+      child: Material(
+        color: AppColors.surface,
+        shape: const CircleBorder(side: BorderSide(color: AppColors.border)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(width: 44, height: 44, child: Center(child: child)),
+        ),
       ),
     );
     return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
@@ -78,6 +124,7 @@ class BrokerStatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BrokerCard(
+      hoverLift: true,
       padding: EdgeInsets.all(compact ? 14 : 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -85,12 +132,57 @@ class BrokerStatCard extends StatelessWidget {
         children: [
           Text(label, style: AppTypography.caption.copyWith(fontSize: 13)),
           SizedBox(height: compact ? 4 : 6),
-          Text(
+          BrokerCountText(
             value,
             style: AppTypography.figures.copyWith(fontSize: compact ? 20 : 30),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Shows [text] as is, but when it is a number (`24`, `1,245`, `Rs. 1,245.00`,
+/// `Rs. 1.25M`) it counts up from zero to it. The final text is identical to
+/// [text], so nothing else changes. Other text is shown untouched.
+class BrokerCountText extends StatelessWidget {
+  const BrokerCountText(this.text, {super.key, this.style});
+
+  final String text;
+  final TextStyle? style;
+
+  static final RegExp _number =
+      RegExp(r'^(Rs\. )?(\d[\d,]*)(?:\.(\d+))?([MK])?$');
+
+  static String _group(String digits) => digits.replaceAllMapped(
+        RegExp(r'\B(?=(\d{3})+(?!\d))'),
+        (_) => ',',
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final m = _number.firstMatch(text);
+    if (m == null) return Text(text, style: style);
+
+    final prefix = m.group(1) ?? '';
+    final wholeText = m.group(2)!;
+    final fraction = m.group(3);
+    final suffix = m.group(4) ?? '';
+    final grouped = wholeText.contains(',');
+    final decimals = fraction?.length ?? 0;
+    final target = double.parse(
+      '${wholeText.replaceAll(',', '')}${fraction == null ? '' : '.$fraction'}',
+    );
+    if (target == 0) return Text(text, style: style);
+
+    return CountUp(
+      value: target,
+      builder: (context, v) {
+        final parts = v.toStringAsFixed(decimals).split('.');
+        final whole = grouped ? _group(parts.first) : parts.first;
+        final shown = parts.length > 1 ? '$whole.${parts[1]}' : whole;
+        return Text('$prefix$shown$suffix', style: style);
+      },
     );
   }
 }
@@ -133,18 +225,22 @@ class BrokerStatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOut,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadius.pill),
         border: Border.all(color: _color),
       ),
-      child: Text(
-        label,
+      child: AnimatedDefaultTextStyle(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOut,
         style: AppTypography.caption.copyWith(
           color: _color,
           fontWeight: FontWeight.w500,
         ),
+        child: Text(label),
       ),
     );
   }
@@ -261,22 +357,25 @@ class BrokerAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AppColors.deep,
-        shape: BoxShape.circle,
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Text(
-        BrokerFormat.initials(name),
-        style: TextStyle(
-          fontFamily: AppFonts.serif,
-          fontSize: size * .42,
-          fontWeight: FontWeight.w700,
-          color: AppColors.brass,
+    return PopIn(
+      delay: const Duration(milliseconds: 150),
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.deep,
+          shape: BoxShape.circle,
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Text(
+          BrokerFormat.initials(name),
+          style: TextStyle(
+            fontFamily: AppFonts.serif,
+            fontSize: size * .42,
+            fontWeight: FontWeight.w700,
+            color: AppColors.brass,
+          ),
         ),
       ),
     );

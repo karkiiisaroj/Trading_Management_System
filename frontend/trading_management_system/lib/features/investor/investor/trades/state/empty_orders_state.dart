@@ -44,7 +44,7 @@ class EmptyOrdersState extends StatelessWidget {
                         const SizedBox(width: AppSpacing.xs),
                         Text('Orders', style: AppTypography.heading),
                       ],
-                    ),
+                    ).fadeUp(0),
                     const Spacer(),
                     Center(
                       child: Column(
@@ -62,13 +62,13 @@ class EmptyOrdersState extends StatelessWidget {
                               color: AppColors.brass,
                               size: 40,
                             ),
-                          ),
+                          ).popIn(1),
                           const SizedBox(height: AppSpacing.xl),
                           Text(
                             'No orders yet',
                             textAlign: TextAlign.center,
                             style: AppTypography.heading,
-                          ),
+                          ).fadeUp(2),
                           const SizedBox(height: AppSpacing.s),
                           SizedBox(
                             width: 290,
@@ -80,12 +80,12 @@ class EmptyOrdersState extends StatelessWidget {
                                 fontSize: 14,
                               ),
                             ),
-                          ),
+                          ).fadeUp(3),
                           const SizedBox(height: AppSpacing.xl),
                           AarthaButton(
                             label: 'Place an order',
                             onPressed: onPlaceOrder,
-                          ),
+                          ).fadeUp(4),
                         ],
                       ),
                     ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class TradeOrderRecord {
   const TradeOrderRecord({
@@ -307,7 +308,7 @@ class _TradeOrdersScreenState extends State<TradeOrdersScreen> {
       ),
       child: Column(
         children: [
-          const Icon(Icons.receipt_long_outlined, color: AppColors.muted, size: 36),
+          const Icon(Icons.receipt_long_outlined, color: AppColors.muted, size: 36).popIn(1),
           const SizedBox(height: 14),
           const Text(
             'No orders found',
@@ -356,7 +357,10 @@ class _TradeOrdersScreenState extends State<TradeOrdersScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.$1, size: 22, color: selected ? AppColors.brass : AppColors.muted),
+                  NavIconPop(
+                    selected: selected,
+                    child: Icon(item.$1, size: 22, color: selected ? AppColors.brass : AppColors.muted),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     item.$2,
@@ -394,18 +398,20 @@ class _TradeOrdersScreenState extends State<TradeOrdersScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildHeader(),
+                        _buildHeader().fadeUp(0),
                         const SizedBox(height: 14),
-                        _buildFilters(),
+                        _buildFilters().fadeUp(1),
                         const SizedBox(height: 6),
                         if (orders.isEmpty)
-                          _buildEmptyResults()
+                          _buildEmptyResults().fadeUp(2)
                         else
-                          ...orders.map(
-                            (order) => Padding(
+                          ...orders.indexed.map(
+                            (entry) => Padding(
                               padding: const EdgeInsets.only(top: 10),
-                              child: _buildOrderCard(order),
-                            ),
+                              child: PressScale(
+                                child: _buildOrderCard(entry.$2),
+                              ),
+                            ).fadeUp(entry.$1 + 2, 100),
                           ),
                       ],
                     ),
@@ -413,7 +419,7 @@ class _TradeOrdersScreenState extends State<TradeOrdersScreen> {
                 ),
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),

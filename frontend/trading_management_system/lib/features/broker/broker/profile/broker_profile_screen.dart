@@ -53,14 +53,17 @@ class BrokerProfileScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  BrokerKeyValueRow(label: 'Username', value: p.username),
-                  BrokerKeyValueRow(label: 'Email', value: p.email),
-                  BrokerKeyValueRow(label: 'Phone', value: p.phone),
+                  BrokerKeyValueRow(label: 'Username', value: p.username)
+                      .fadeUp(1, 120),
+                  BrokerKeyValueRow(label: 'Email', value: p.email)
+                      .fadeUp(2, 120),
+                  BrokerKeyValueRow(label: 'Phone', value: p.phone)
+                      .fadeUp(3, 120),
                   BrokerKeyValueRow(
                     label: 'Assigned investors',
                     value: '${p.assignedInvestors}',
                     showDivider: false,
-                  ),
+                  ).fadeUp(4, 120),
                   const SizedBox(height: 20),
                   LayoutBuilder(
                     builder: (context, box) {
@@ -96,7 +99,7 @@ class BrokerProfileScreen extends StatelessWidget {
                         ],
                       );
                     },
-                  ),
+                  ).fadeUp(5, 120),
                 ],
               ),
             ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
 import '../../../../trade_desk/trade_desk.dart';
+import '../trade_motion.dart';
 
 /// Asks the investor for their trade PIN before an order request is sent.
 ///
@@ -38,6 +39,7 @@ class _VerifySheet extends StatefulWidget {
 class _VerifySheetState extends State<_VerifySheet> {
   final TextEditingController _pin = TextEditingController();
   String? _error;
+  int _shakes = 0; // bumped on each wrong PIN to shake the field
   DateTime? _lockedUntil;
 
   @override
@@ -49,7 +51,10 @@ class _VerifySheetState extends State<_VerifySheet> {
   void _submit() {
     final entered = _pin.text.trim();
     if (entered.length < 4) {
-      setState(() => _error = 'Enter your 4-digit trade PIN.');
+      setState(() {
+        _error = 'Enter your 4-digit trade PIN.';
+        _shakes++;
+      });
       return;
     }
     final result = widget.verify(entered);
@@ -59,6 +64,7 @@ class _VerifySheetState extends State<_VerifySheet> {
     }
     _pin.clear();
     setState(() {
+      _shakes++;
       if (result.isLocked) {
         _lockedUntil = result.lockedUntil;
         final mins = result.lockedUntil!
@@ -90,7 +96,7 @@ class _VerifySheetState extends State<_VerifySheet> {
         children: [
           Row(
             children: [
-              const Icon(Icons.lock_outline_rounded, color: AppColors.brass),
+              const Icon(Icons.lock_outline_rounded, color: AppColors.brass).popIn(0),
               const SizedBox(width: 10),
               Text('Confirm with your PIN', style: AppTypography.heading.copyWith(fontSize: 22)),
             ],
@@ -98,7 +104,9 @@ class _VerifySheetState extends State<_VerifySheet> {
           const SizedBox(height: 8),
           Text(widget.summary, style: AppTypography.bodyMuted),
           const SizedBox(height: 16),
-          TextField(
+          Shake(
+            trigger: _shakes,
+            child: TextField(
             controller: _pin,
             enabled: !locked,
             autofocus: true,
@@ -117,6 +125,7 @@ class _VerifySheetState extends State<_VerifySheet> {
               errorText: _error,
             ),
             onSubmitted: (_) => _submit(),
+          ),
           ),
           const SizedBox(height: 16),
           SizedBox(

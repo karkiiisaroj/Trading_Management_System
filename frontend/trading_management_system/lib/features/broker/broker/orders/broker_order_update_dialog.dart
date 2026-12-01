@@ -34,6 +34,7 @@ class _OrderUpdateDialogState extends State<_OrderUpdateDialog> {
   OrderStatus? _selected;
   bool _saving = false;
   String? _error;
+  int _shakes = 0; // bumped on each failed save to shake the error
 
   BrokerOrder get _order => widget.order;
   List<OrderStatus> get _allowed => _order.status.nextStatuses;
@@ -56,18 +57,21 @@ class _OrderUpdateDialogState extends State<_OrderUpdateDialog> {
       setState(() {
         _saving = false;
         _error = e.message;
+        _shakes++;
       });
     } on BrokerAccessDenied {
       if (!mounted) return;
       setState(() {
         _saving = false;
         _error = "You don't have access to this order.";
+        _shakes++;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _saving = false;
         _error = "Couldn't save the status. Try again.";
+        _shakes++;
       });
     }
   }
@@ -81,7 +85,10 @@ class _OrderUpdateDialogState extends State<_OrderUpdateDialog> {
         borderRadius: BorderRadius.circular(AppRadius.xl),
         side: const BorderSide(color: AppColors.border),
       ),
-      child: ConstrainedBox(
+      child: FadeSlideIn(
+        duration: const Duration(milliseconds: 380),
+        offset: const Offset(0, 16),
+        child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(28),
@@ -107,7 +114,8 @@ class _OrderUpdateDialogState extends State<_OrderUpdateDialog> {
                 style: AppTypography.label,
               ),
               const SizedBox(height: 8),
-              for (final s in OrderStatus.values) _option(s),
+              for (final (i, s) in OrderStatus.values.indexed)
+                _option(s).fadeUp(i + 1, 100),
               if (_readOnly) ...[
                 const SizedBox(height: 4),
                 Text(
@@ -118,7 +126,7 @@ class _OrderUpdateDialogState extends State<_OrderUpdateDialog> {
               ],
               if (_error != null) ...[
                 const SizedBox(height: 12),
-                AarthaInlineError(_error!),
+                Shake(trigger: _shakes, child: AarthaInlineError(_error!)),
               ],
               const SizedBox(height: 24),
               Row(
@@ -146,6 +154,7 @@ class _OrderUpdateDialogState extends State<_OrderUpdateDialog> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

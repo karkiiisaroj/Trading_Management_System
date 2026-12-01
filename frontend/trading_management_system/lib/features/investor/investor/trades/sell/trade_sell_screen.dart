@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class TradeSellScreen extends StatefulWidget {
   const TradeSellScreen({
@@ -107,26 +108,30 @@ class _TradeSellScreenState extends State<TradeSellScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildHeader(),
+                    _buildHeader().fadeUp(0),
                     const SizedBox(height: 6),
-                    _buildProgress(),
+                    _buildProgress().fadeUp(1),
                     const SizedBox(height: 16),
-                    _buildTradeSelector(),
+                    _buildTradeSelector().fadeUp(2),
                     const SizedBox(height: 16),
-                    _buildSecurityCard(),
+                    _buildSecurityCard().fadeUp(3),
                     const SizedBox(height: 18),
-                    _buildQuantitySection(),
+                    _buildQuantitySection().fadeUp(4),
                     const SizedBox(height: 18),
-                    _buildPriceSection(),
+                    _buildPriceSection().fadeUp(5),
                     const SizedBox(height: 18),
-                    _buildEstimatedTotal(),
+                    _buildEstimatedTotal().fadeUp(6),
                     const SizedBox(height: 20),
-                    _buildReviewButton(),
+                    // No pulsing while the button is disabled.
+                    (_isValidQuantity
+                            ? _buildReviewButton().shine()
+                            : _buildReviewButton())
+                        .fadeUp(7),
                   ],
                 ),
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),
@@ -415,7 +420,7 @@ class _TradeSellScreenState extends State<TradeSellScreen> {
           'Estimated total',
           style: TextStyle(color: AppColors.muted, fontSize: 14),
         ),
-        Text(
+        TradeCountText(
           'Rs. ${_formatPrice(_estimatedTotal)}',
           style: const TextStyle(
             color: AppColors.text,
@@ -477,7 +482,10 @@ class _TradeSellScreenState extends State<TradeSellScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.icon, color: selected ? AppColors.brass : AppColors.muted, size: 22),
+                  NavIconPop(
+                    selected: selected,
+                    child: Icon(item.icon, color: selected ? AppColors.brass : AppColors.muted, size: 22),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     item.label,

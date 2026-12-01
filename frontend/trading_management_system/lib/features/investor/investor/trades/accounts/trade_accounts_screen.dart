@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class TradeAccount {
   const TradeAccount({
@@ -107,7 +108,7 @@ class _TradeAccountsScreenState extends State<TradeAccountsScreen> {
                       fontSize: 30,
                       fontWeight: FontWeight.w600,
                     ),
-                  ),
+                  ).fadeUp(0),
                   const SizedBox(height: 2),
                   const Text(
                     'Place and track orders',
@@ -150,14 +151,23 @@ class _TradeAccountsScreenState extends State<TradeAccountsScreen> {
           Positioned.fill(
             child: GestureDetector(
               onTap: widget.onClose,
-              child: Container(color: AppColors.scrim),
+              // The dim layer fades in; the sheet then slides up over it.
+              child: FadeSlideIn(
+                offset: Offset.zero,
+                duration: const Duration(milliseconds: 300),
+                child: Container(color: AppColors.scrim),
+              ),
             ),
           ),
 
           // Account selection bottom sheet.
           Align(
             alignment: Alignment.bottomCenter,
-            child: Container(
+            child: FadeSlideIn(
+              delay: const Duration(milliseconds: 80),
+              duration: const Duration(milliseconds: 450),
+              offset: const Offset(0, 90),
+              child: Container(
               width: double.infinity,
               padding: EdgeInsets.fromLTRB(
                 24,
@@ -192,7 +202,10 @@ class _TradeAccountsScreenState extends State<TradeAccountsScreen> {
                       ),
                       const SizedBox(height: 8),
 
-                      ...widget.accounts.map(_buildAccountOption),
+                      ...widget.accounts.indexed.map(
+                        (entry) =>
+                            _buildAccountOption(entry.$2).fadeUp(entry.$1 + 1, 250),
+                      ),
 
                       const SizedBox(height: 12),
                       const Text(
@@ -230,6 +243,7 @@ class _TradeAccountsScreenState extends State<TradeAccountsScreen> {
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ],

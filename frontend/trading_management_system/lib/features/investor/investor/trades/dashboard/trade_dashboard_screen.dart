@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
 import '../orders/trade_orders_screen.dart';
+import '../trade_motion.dart';
 
 class TradeDashboardScreen extends StatelessWidget {
   const TradeDashboardScreen({
@@ -50,21 +51,21 @@ class TradeDashboardScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildHeader(),
+                    _buildHeader().fadeUp(0),
                     const SizedBox(height: 16),
-                    _buildAccountCard(),
+                    _buildAccountCard().fadeUp(1),
                     const SizedBox(height: 12),
-                    _buildTradeActions(),
-                    if (awaitingApproval > 0) _buildAwaitingBanner(),
+                    _buildTradeActions().fadeUp(2),
+                    if (awaitingApproval > 0) _buildAwaitingBanner().fadeUp(3),
                     const SizedBox(height: 24),
-                    _buildRecentOrders(),
+                    _buildRecentOrders().fadeUp(4),
                     const SizedBox(height: 22),
-                    _buildMovers(),
+                    _buildMovers().fadeUp(5),
                   ],
                 ),
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),
@@ -165,6 +166,7 @@ class TradeDashboardScreen extends StatelessWidget {
       children: [
         Expanded(
           child: SizedBox(
+            width: double.infinity,
             height: 52,
             child: ElevatedButton(
               onPressed: onBuy,
@@ -181,7 +183,7 @@ class TradeDashboardScreen extends StatelessWidget {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
             ),
-          ),
+          ).shine(),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -513,7 +515,10 @@ class TradeDashboardScreen extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 22, color: color),
+            NavIconPop(
+              selected: selected,
+              child: Icon(icon, size: 22, color: color),
+            ),
             const SizedBox(height: 4),
             Text(
               label,

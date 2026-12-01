@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../../../core/theme/theme.dart';
+import '../../../core/widgets/widgets.dart';
 
 import 'broker_widgets.dart';
 
@@ -51,10 +54,15 @@ class BrokerDataTable<T> extends StatelessWidget {
     this.trailing,
     this.onRowTap,
     this.footnote,
+    this.rowsDelay = const Duration(milliseconds: 80),
   });
 
   final List<BrokerColumn<T>> columns;
   final List<T> rows;
+
+  /// Wait before the first row slides in (rows then follow 45 ms apart).
+  /// Raise it when the whole table is itself fading in late.
+  final Duration rowsDelay;
 
   /// Heading inside the card, e.g. "Recent orders".
   final String? title;
@@ -97,7 +105,7 @@ class BrokerDataTable<T> extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _headerRow(),
-                  for (final item in rows) _dataRow(item),
+                  for (final (i, item) in rows.indexed) _dataRow(item, i),
                 ],
               );
               if (box.maxWidth >= minWidth) return table;
@@ -143,28 +151,72 @@ class BrokerDataTable<T> extends StatelessWidget {
     );
   }
 
-  Widget _dataRow(T item) {
-    final row = Container(
-      constraints: const BoxConstraints(minHeight: 52),
-      padding: const EdgeInsets.symmetric(horizontal: _hPad, vertical: 10),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppColors.border)),
-      ),
-      child: Row(
-        children: [
-          for (final c in columns)
-            Expanded(
-              flex: c.flex,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: c.cell(item),
+  Widget _dataRow(T item, int index) {
+    final row = _RowHover(
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 52),
+        padding: const EdgeInsets.symmetric(horizontal: _hPad, vertical: 10),
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: Row(
+          children: [
+            for (final c in columns)
+              Expanded(
+                flex: c.flex,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: c.cell(item),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
-    if (onRowTap == null) return row;
-    return InkWell(onTap: () => onRowTap!(item), child: row);
+    final tappable = onRowTap == null
+        ? row
+        : InkWell(onTap: () => onRowTap!(item), child: row);
+
+    // Rows slide up one after another (50 ms apart, first 9 only).
+    return FadeSlideIn(
+      delay: rowsDelay + Duration(milliseconds: math.min(index, 8) * 50),
+      duration: const Duration(milliseconds: 500),
+      offset: const Offset(0, 14),
+      child: tappable,
+    );
+  }
+}
+
+/// Soft highlight behind a table row while the mouse is over it.
+class _RowHover extends StatefulWidget {
+  const _RowHover({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_RowHover> createState() => _RowHoverState();
+}
+
+class _RowHoverState extends State<_RowHover> {
+  bool _hover = false;
+
+  void _set(bool value) {
+    if (_hover != value && mounted) setState(() => _hover = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => _set(true),
+      onExit: (_) => _set(false),
+      child: AnimatedContainer(
+        duration: reduceMotion(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        color: _hover ? const Color(0x0AFFFFFF) : Colors.transparent,
+        child: widget.child,
+      ),
+    );
   }
 }
 
@@ -280,7 +332,8 @@ class BrokerToolbar extends StatelessWidget {
         Flexible(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
-            child: TextField(
+            child: _FocusGlow(
+              child: TextField(
               controller: controller,
               onChanged: onSearchChanged,
               onSubmitted: onSearchSubmitted,
@@ -304,6 +357,7 @@ class BrokerToolbar extends StatelessWidget {
                 border: _border(AppColors.border),
                 enabledBorder: _border(AppColors.border),
                 focusedBorder: _border(AppColors.brass),
+              ),
               ),
             ),
           ),
@@ -360,6 +414,50 @@ class BrokerToolbar extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Brass ring that fades in around a field while it has focus.
+class _FocusGlow extends StatefulWidget {
+  const _FocusGlow({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_FocusGlow> createState() => _FocusGlowState();
+}
+
+class _FocusGlowState extends State<_FocusGlow> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (focused) {
+        if (_focused != focused && mounted) {
+          setState(() => _focused = focused);
+        }
+      },
+      child: AnimatedContainer(
+        duration: reduceMotion(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          boxShadow: _focused
+              ? [
+                  BoxShadow(
+                    color: AppColors.brass.withValues(alpha: .22),
+                    spreadRadius: 4,
+                  ),
+                ]
+              : const [],
+        ),
+        child: widget.child,
+      ),
     );
   }
 }

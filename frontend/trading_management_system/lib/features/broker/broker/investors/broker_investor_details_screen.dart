@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/theme.dart';
+import '../../../../core/widgets/widgets.dart';
 
 import '../../data/broker_models.dart';
 import '../../data/broker_repository.dart';
@@ -45,7 +46,7 @@ class BrokerInvestorDetailsScreen extends StatelessWidget {
                 compact: true,
                 label: 'Portfolio value',
                 value: BrokerFormat.rsCompact(d.portfolioValue),
-              ),
+              ).fadeUp(1, 60),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -53,7 +54,7 @@ class BrokerInvestorDetailsScreen extends StatelessWidget {
                 compact: true,
                 label: 'Holdings',
                 value: '${d.holdings.length}',
-              ),
+              ).fadeUp(2, 60),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -61,11 +62,11 @@ class BrokerInvestorDetailsScreen extends StatelessWidget {
                 compact: true,
                 label: 'Open orders',
                 value: '${d.openOrders}',
-              ),
+              ).fadeUp(3, 60),
             ),
           ],
         );
-        final holdings = _holdingsTable(d.holdings);
+        final holdings = _holdingsTable(d.holdings).fadeUp(2, 60);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -108,6 +109,7 @@ class BrokerInvestorDetailsScreen extends StatelessWidget {
               )
             else
               BrokerDataTable<BrokerOrder>(
+                rowsDelay: const Duration(milliseconds: 420),
                 title: 'Recent orders',
                 rows: d.recentOrders,
                 columns: [
@@ -122,7 +124,7 @@ class BrokerInvestorDetailsScreen extends StatelessWidget {
                     cell: (o) => BrokerStatusPill.order(o.status),
                   ),
                 ],
-              ),
+              ).fadeUp(4, 60),
           ],
         );
       },
@@ -138,6 +140,7 @@ class BrokerInvestorDetailsScreen extends StatelessWidget {
       );
     }
     return BrokerDataTable<BrokerHolding>(
+      rowsDelay: const Duration(milliseconds: 320),
       title: 'Holdings',
       rows: holdings,
       columns: [
@@ -183,14 +186,17 @@ class _ProfileCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          BrokerKeyValueRow(label: 'Email', value: investor.email),
-          BrokerKeyValueRow(label: 'Phone', value: investor.phone),
-          BrokerKeyValueRow(label: 'Trading account', value: investor.accountNumber),
+          BrokerKeyValueRow(label: 'Email', value: investor.email)
+              .fadeUp(1, 120),
+          BrokerKeyValueRow(label: 'Phone', value: investor.phone)
+              .fadeUp(2, 120),
+          BrokerKeyValueRow(label: 'Trading account', value: investor.accountNumber)
+              .fadeUp(3, 120),
           BrokerKeyValueRow(
             label: 'Assigned since',
             value: investor.assignedSince,
             showDivider: false,
-          ),
+          ).fadeUp(4, 120),
         ],
       ),
     );

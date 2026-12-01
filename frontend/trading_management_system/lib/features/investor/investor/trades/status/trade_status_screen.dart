@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class TradeStatusScreen extends StatefulWidget {
   const TradeStatusScreen({
@@ -132,15 +133,15 @@ class _TradeStatusScreenState extends State<TradeStatusScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildHeader(),
+                    _buildHeader().fadeUp(0),
                     const SizedBox(height: 8),
-                    _buildStatusBadge(),
+                    _buildStatusBadge().popIn(1),
                     const SizedBox(height: 18),
-                    _buildTimeline(),
+                    _buildTimeline().fadeUp(2),
                     const SizedBox(height: 12),
-                    _buildOrderSummary(),
+                    _buildOrderSummary().fadeUp(3),
                     const SizedBox(height: 18),
-                    _buildCancelButton(),
+                    _buildCancelButton().fadeUp(4),
                     const SizedBox(height: 8),
                     const Center(
                       child: Text(
@@ -153,7 +154,7 @@ class _TradeStatusScreenState extends State<TradeStatusScreen> {
                 ),
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),
@@ -407,7 +408,7 @@ class _TradeStatusScreenState extends State<TradeStatusScreen> {
           Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 14)),
           const SizedBox(width: 12),
           Flexible(
-            child: Text(
+            child: TradeCountText(
               value,
               textAlign: TextAlign.right,
               style: TextStyle(
@@ -473,7 +474,10 @@ class _TradeStatusScreenState extends State<TradeStatusScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.icon, color: color, size: 22),
+                  NavIconPop(
+                    selected: selected,
+                    child: Icon(item.icon, color: color, size: 22),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     item.label,

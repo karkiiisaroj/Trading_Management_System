@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class NoAccountState extends StatelessWidget {
   const NoAccountState({
@@ -38,14 +39,14 @@ class NoAccountState extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildHeader(),
+                    _buildHeader().fadeUp(0),
                     const SizedBox(height: 120),
                     _buildEmptyState(context),
                   ],
                 ),
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),
@@ -93,7 +94,7 @@ class NoAccountState extends StatelessWidget {
               size: 40,
             ),
           ),
-        ),
+        ).popIn(1),
         const SizedBox(height: 24),
         const Center(
           child: Text(
@@ -106,7 +107,7 @@ class NoAccountState extends StatelessWidget {
               height: 1.2,
             ),
           ),
-        ),
+        ).fadeUp(2),
         const SizedBox(height: 8),
         const Center(
           child: Padding(
@@ -118,7 +119,7 @@ class NoAccountState extends StatelessWidget {
               style: TextStyle(color: AppColors.muted, fontSize: 14, height: 1.5),
             ),
           ),
-        ),
+        ).fadeUp(3),
         const SizedBox(height: 28),
         SizedBox(
           width: double.infinity,
@@ -138,7 +139,7 @@ class NoAccountState extends StatelessWidget {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
           ),
-        ),
+        ).shine().fadeUp(4),
       ],
     );
   }
@@ -172,7 +173,10 @@ class NoAccountState extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.icon, color: itemColor, size: 22),
+                  NavIconPop(
+                    selected: isSelected,
+                    child: Icon(item.icon, color: itemColor, size: 22),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     item.label,

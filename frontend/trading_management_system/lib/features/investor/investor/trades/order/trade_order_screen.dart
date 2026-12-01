@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class TradeOrderDraft {
   const TradeOrderDraft({
@@ -294,6 +295,16 @@ class _TradeOrderScreenState extends State<TradeOrderScreen> {
     required IconData icon,
     required VoidCallback? onTap,
   }) {
+    return PressScale(
+      scale: 0.9,
+      child: _quantityButtonBody(icon: icon, onTap: onTap),
+    );
+  }
+
+  Widget _quantityButtonBody({
+    required IconData icon,
+    required VoidCallback? onTap,
+  }) {
     return SizedBox(
       width: 48,
       height: 48,
@@ -346,7 +357,7 @@ class _TradeOrderScreenState extends State<TradeOrderScreen> {
             'Estimated total',
             style: TextStyle(color: AppColors.muted, fontSize: 14),
           ),
-          Text(
+          TradeCountText(
             _formatAmount(_estimatedTotal),
             style: const TextStyle(
               color: AppColors.text,
@@ -385,7 +396,10 @@ class _TradeOrderScreenState extends State<TradeOrderScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.$1, size: 22, color: selected ? AppColors.brass : AppColors.muted),
+                  NavIconPop(
+                    selected: selected,
+                    child: Icon(item.$1, size: 22, color: selected ? AppColors.brass : AppColors.muted),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     item.$2,
@@ -421,24 +435,26 @@ class _TradeOrderScreenState extends State<TradeOrderScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildHeader(),
-                        _buildActionSelector(),
-                        _buildSecurityCard(),
-                        _buildSectionLabel('Quantity'),
-                        _buildQuantitySelector(),
-                        _buildSectionLabel('Price per unit'),
-                        _buildPriceDisplay(),
-                        _buildEstimatedTotal(),
+                        _buildHeader().fadeUp(0),
+                        _buildActionSelector().fadeUp(1),
+                        _buildSecurityCard().fadeUp(2),
+                        _buildSectionLabel('Quantity').fadeUp(3),
+                        _buildQuantitySelector().fadeUp(3),
+                        _buildSectionLabel('Price per unit').fadeUp(4),
+                        _buildPriceDisplay().fadeUp(4),
+                        _buildEstimatedTotal().fadeUp(5),
                         const Padding(
                           padding: EdgeInsets.only(top: 8),
                           child: Text(
                             'Quantity and price must be greater than 0.',
                             style: TextStyle(color: AppColors.muted, fontSize: 12),
                           ),
-                        ),
+                        ).fadeUp(5),
                         SizedBox(
                           height: 52,
-                          child: ElevatedButton(
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
                             onPressed: _reviewOrder,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.brass,
@@ -455,8 +471,9 @@ class _TradeOrderScreenState extends State<TradeOrderScreen> {
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                          ).paddingOnly(top: 22),
-                        ),
+                          ),
+                          ).shine().paddingOnly(top: 22),
+                        ).fadeUp(6),
                         const Padding(
                           padding: EdgeInsets.only(top: 12),
                           child: Text(
@@ -464,14 +481,14 @@ class _TradeOrderScreenState extends State<TradeOrderScreen> {
                             textAlign: TextAlign.center,
                             style: TextStyle(color: AppColors.muted, fontSize: 12),
                           ),
-                        ),
+                        ).fadeUp(7),
                       ],
                     ),
                   ),
                 ),
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),

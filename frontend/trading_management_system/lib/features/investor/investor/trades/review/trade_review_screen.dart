@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class TradeReviewScreen extends StatelessWidget {
   const TradeReviewScreen({
@@ -120,7 +121,7 @@ class TradeReviewScreen extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Flexible(
-            child: Text(
+            child: TradeCountText(
               value,
               textAlign: TextAlign.right,
               style: TextStyle(
@@ -237,7 +238,10 @@ class TradeReviewScreen extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.$1, size: 22, color: selected ? AppColors.brass : AppColors.muted),
+                  NavIconPop(
+                    selected: selected,
+                    child: Icon(item.$1, size: 22, color: selected ? AppColors.brass : AppColors.muted),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     item.$2,
@@ -273,8 +277,8 @@ class TradeReviewScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildHeader(context),
-                        _buildOrderSummary(),
+                        _buildHeader(context).fadeUp(0),
+                        _buildOrderSummary().fadeUp(1),
                         const SizedBox(height: 14),
                         const Text(
                           'This sends a request to your broker. Nothing is bought '
@@ -286,18 +290,18 @@ class TradeReviewScreen extends StatelessWidget {
                             fontSize: 12,
                             height: 1.5,
                           ),
-                        ),
+                        ).fadeUp(2),
                         const SizedBox(height: 24),
-                        _buildPrimaryButton(),
+                        _buildPrimaryButton().shine().fadeUp(3),
                         const SizedBox(height: 12),
-                        _buildSecondaryButton(),
+                        _buildSecondaryButton().fadeUp(4),
                       ],
                     ),
                   ),
                 ),
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),

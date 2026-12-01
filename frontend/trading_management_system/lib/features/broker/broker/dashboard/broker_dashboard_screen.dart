@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/widgets.dart';
 import '../../data/broker_models.dart';
 import '../../data/broker_repository.dart';
 import '../../widgets/broker_table.dart';
@@ -47,13 +48,13 @@ class BrokerDashboardScreen extends StatelessWidget {
                   spacing: gap,
                   runSpacing: gap,
                   children: [
-                    for (final s in stats)
+                    for (final (i, s) in stats.indexed)
                       SizedBox(
                         width: width,
                         child: BrokerStatCard(
                           label: s.$1,
                           value: s.$2.toString(),
-                        ),
+                        ).fadeUp(i, 60),
                       ),
                   ],
                 );
@@ -61,6 +62,7 @@ class BrokerDashboardScreen extends StatelessWidget {
             ),
             const SizedBox(height: 24),
             BrokerDataTable<BrokerOrder>(
+              rowsDelay: const Duration(milliseconds: 420),
               title: 'Recent orders',
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -87,7 +89,7 @@ class BrokerDashboardScreen extends StatelessWidget {
                   cell: (o) => BrokerStatusPill.order(o.status),
                 ),
               ],
-            ),
+            ).fadeUp(4, 60),
           ],
         );
       },

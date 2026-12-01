@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class TradeConfirmScreen extends StatelessWidget {
   const TradeConfirmScreen({
@@ -103,7 +104,7 @@ class TradeConfirmScreen extends StatelessWidget {
                                 size: 48,
                                 color: AppColors.onBrass,
                               ),
-                            ),
+                            ).popIn(1),
                             const SizedBox(height: 24),
                             const Text(
                               'Order submitted',
@@ -114,7 +115,7 @@ class TradeConfirmScreen extends StatelessWidget {
                                 color: AppColors.text,
                                 height: 1.1,
                               ),
-                            ),
+                            ).fadeUp(2),
                             const SizedBox(height: 8),
                             const Text(
                               'Your order request was sent. It is pending until your broker '
@@ -125,7 +126,7 @@ class TradeConfirmScreen extends StatelessWidget {
                                 height: 1.5,
                                 color: AppColors.muted,
                               ),
-                            ),
+                            ).fadeUp(3),
                           ],
                         ),
 
@@ -184,12 +185,13 @@ class TradeConfirmScreen extends StatelessWidget {
                               ),
                             ],
                           ),
-                        ),
+                        ).fadeUp(4),
 
                         const SizedBox(height: 28),
 
                         // View order status.
                         SizedBox(
+                          width: double.infinity,
                           height: 52,
                           child: ElevatedButton(
                             onPressed: () {
@@ -218,7 +220,7 @@ class TradeConfirmScreen extends StatelessWidget {
                               ),
                             ),
                           ),
-                        ),
+                        ).shine().fadeUp(5),
 
                         const SizedBox(height: 12),
 
@@ -251,7 +253,7 @@ class TradeConfirmScreen extends StatelessWidget {
                               ),
                             ),
                           ),
-                        ),
+                        ).fadeUp(6),
                       ],
                     ),
                   ),

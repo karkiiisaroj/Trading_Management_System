@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class OrderRejectedState extends StatelessWidget {
   const OrderRejectedState({
@@ -76,18 +77,18 @@ class OrderRejectedState extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildHeader(),
+                    _buildHeader().fadeUp(0),
                     const SizedBox(height: 16),
-                    _buildOrderCard(),
+                    _buildOrderCard().fadeUp(1),
                     const SizedBox(height: 16),
-                    _buildRejectionMessage(),
+                    _buildRejectionMessage().fadeUp(2),
                     const SizedBox(height: 28),
-                    _buildActions(context),
+                    _buildActions(context).fadeUp(3),
                   ],
                 ),
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),
@@ -241,7 +242,7 @@ class OrderRejectedState extends StatelessWidget {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
           ),
-        ),
+        ).shine(),
         const SizedBox(height: 12),
         SizedBox(
           width: double.infinity,
@@ -294,7 +295,10 @@ class OrderRejectedState extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.icon, color: itemColor, size: 22),
+                  NavIconPop(
+                    selected: isSelected,
+                    child: Icon(item.icon, color: itemColor, size: 22),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     item.label,

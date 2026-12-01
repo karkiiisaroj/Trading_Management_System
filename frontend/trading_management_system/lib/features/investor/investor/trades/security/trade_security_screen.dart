@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class TradeSecurityScreen extends StatefulWidget {
   const TradeSecurityScreen({
@@ -201,10 +202,15 @@ class _TradeSecurityScreenState extends State<TradeSecurityScreen> {
           SizedBox(
             height: 164,
             width: double.infinity,
-            child: CustomPaint(
-              painter: _CandlestickPainter(
-                candles: _candles,
-                currentPrice: widget.price,
+            // The chart draws itself left to right, and again when the
+            // range changes.
+            child: RevealSweep(
+              key: ValueKey(_selectedRange),
+              child: CustomPaint(
+                painter: _CandlestickPainter(
+                  candles: _candles,
+                  currentPrice: widget.price,
+                ),
               ),
             ),
           ),
@@ -299,10 +305,10 @@ class _TradeSecurityScreenState extends State<TradeSecurityScreen> {
       mainAxisSpacing: 10,
       childAspectRatio: 2.15,
       children: [
-        _buildStatCard('Open', _formatAmount(widget.open)),
-        _buildStatCard('High', _formatAmount(widget.high)),
-        _buildStatCard('Low', _formatAmount(widget.low)),
-        _buildStatCard('Volume', _formatVolume(widget.volume)),
+        _buildStatCard('Open', _formatAmount(widget.open)).fadeUp(2, 120),
+        _buildStatCard('High', _formatAmount(widget.high)).fadeUp(3, 120),
+        _buildStatCard('Low', _formatAmount(widget.low)).fadeUp(4, 120),
+        _buildStatCard('Volume', _formatVolume(widget.volume)).fadeUp(5, 120),
       ],
     );
   }
@@ -431,7 +437,10 @@ class _TradeSecurityScreenState extends State<TradeSecurityScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.$1, size: 22, color: selected ? AppColors.brass : AppColors.muted),
+                  NavIconPop(
+                    selected: selected,
+                    child: Icon(item.$1, size: 22, color: selected ? AppColors.brass : AppColors.muted),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     item.$2,
@@ -467,20 +476,23 @@ class _TradeSecurityScreenState extends State<TradeSecurityScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildHeader(context),
-                        _buildChart(),
+                        _buildHeader(context).fadeUp(0),
+                        _buildChart().fadeUp(1),
                         const SizedBox(height: 12),
                         _buildStatistics(),
-                        _buildAccountCard(),
+                        _buildAccountCard().fadeUp(5),
                         const SizedBox(height: 12),
-                        _buildTradeButton(context),
+                        (widget.accountStatus.toLowerCase() == 'active'
+                                ? _buildTradeButton(context).shine()
+                                : _buildTradeButton(context))
+                            .fadeUp(6),
                       ],
                     ),
                   ),
                 ),
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),

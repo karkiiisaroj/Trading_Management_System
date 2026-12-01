@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class AccountInactiveState extends StatelessWidget {
   const AccountInactiveState({
@@ -48,16 +49,16 @@ class AccountInactiveState extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildHeading(),
+                    _buildHeading().fadeUp(0),
                     const SizedBox(height: 24),
-                    _buildAccountCard(),
+                    _buildAccountCard().fadeUp(1),
                     const SizedBox(height: 56),
                     _buildInactiveMessage(context),
                   ],
                 ),
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),
@@ -160,7 +161,7 @@ class AccountInactiveState extends StatelessWidget {
             border: Border.all(color: AppColors.border),
           ),
           child: const Icon(Icons.block_rounded, color: AppColors.muted, size: 40),
-        ),
+        ).popIn(2),
         const SizedBox(height: 24),
         const Text(
           'Your account is inactive',
@@ -170,7 +171,7 @@ class AccountInactiveState extends StatelessWidget {
             fontSize: 30,
             fontWeight: FontWeight.w600,
           ),
-        ),
+        ).fadeUp(3),
         const SizedBox(height: 8),
         ConstrainedBox(
           constraints: BoxConstraints(maxWidth: 290),
@@ -181,7 +182,7 @@ class AccountInactiveState extends StatelessWidget {
             textAlign: TextAlign.center,
             style: TextStyle(color: AppColors.muted, fontSize: 14, height: 1.5),
           ),
-        ),
+        ).fadeUp(4),
         const SizedBox(height: 28),
         SizedBox(
           width: double.infinity,
@@ -201,7 +202,7 @@ class AccountInactiveState extends StatelessWidget {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
           ),
-        ),
+        ).shine().fadeUp(5),
         const SizedBox(height: 12),
         SizedBox(
           width: double.infinity,
@@ -220,7 +221,7 @@ class AccountInactiveState extends StatelessWidget {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
             ),
           ),
-        ),
+        ).fadeUp(6),
       ],
     );
   }
@@ -254,7 +255,10 @@ class AccountInactiveState extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.icon, color: color, size: 22),
+                  NavIconPop(
+                    selected: selected,
+                    child: Icon(item.icon, color: color, size: 22),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     item.label,

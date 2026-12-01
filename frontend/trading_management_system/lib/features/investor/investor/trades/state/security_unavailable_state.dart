@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class SecurityUnavailableState extends StatelessWidget {
   const SecurityUnavailableState({
@@ -65,16 +66,16 @@ class SecurityUnavailableState extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildHeader(),
+                    _buildHeader().fadeUp(0),
                     const SizedBox(height: 16),
-                    _buildSecurityCard(),
+                    _buildSecurityCard().fadeUp(1),
                     const SizedBox(height: 48),
                     _buildUnavailableContent(context),
                   ],
                 ),
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),
@@ -180,7 +181,7 @@ class SecurityUnavailableState extends StatelessWidget {
               size: 40,
             ),
           ),
-        ),
+        ).popIn(2),
         const SizedBox(height: 24),
         const Center(
           child: Text(
@@ -193,7 +194,7 @@ class SecurityUnavailableState extends StatelessWidget {
               height: 1.2,
             ),
           ),
-        ),
+        ).fadeUp(3),
         const SizedBox(height: 8),
         Center(
           child: Padding(
@@ -207,7 +208,7 @@ class SecurityUnavailableState extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 28),
-        _buildActions(context),
+        _buildActions(context).fadeUp(5),
       ],
     );
   }
@@ -233,7 +234,7 @@ class SecurityUnavailableState extends StatelessWidget {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
           ),
-        ),
+        ).shine(),
         const SizedBox(height: 12),
         SizedBox(
           width: double.infinity,
@@ -286,7 +287,10 @@ class SecurityUnavailableState extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.icon, color: itemColor, size: 22),
+                  NavIconPop(
+                    selected: isSelected,
+                    child: Icon(item.icon, color: itemColor, size: 22),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     item.label,

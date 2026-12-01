@@ -73,13 +73,13 @@ class CancelOrderState extends StatelessWidget {
                         color: accent,
                         size: 40,
                       ),
-                    ),
+                    ).popIn(1),
                     const SizedBox(height: AppSpacing.xl),
                     Text(
                       cancelled ? 'Order cancelled' : 'Cannot cancel',
                       textAlign: TextAlign.center,
                       style: AppTypography.heading,
-                    ),
+                    ).fadeUp(2),
                     const SizedBox(height: AppSpacing.s),
                     SizedBox(
                       width: 300,
@@ -94,9 +94,10 @@ class CancelOrderState extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: AppTypography.bodyMuted.copyWith(fontSize: 14),
                       ),
-                    ),
+                    ).fadeUp(3),
                     const SizedBox(height: AppSpacing.xl),
-                    AarthaButton(label: 'View orders', onPressed: onViewOrders),
+                    AarthaButton(label: 'View orders', onPressed: onViewOrders)
+                        .fadeUp(4),
                     const Spacer(flex: 2),
                   ],
                 ),

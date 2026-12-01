@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/theme/theme.dart';
+import '../trade_motion.dart';
 
 class TradeSecurity {
   const TradeSecurity({
@@ -151,16 +152,16 @@ class _TradeSelectScreenState extends State<TradeSelectScreen> {
                     padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
                     sliver: SliverList(
                       delegate: SliverChildListDelegate([
-                        _buildHeader(),
+                        _buildHeader().fadeUp(0),
                         const SizedBox(height: 16),
-                        _buildSearchField(),
+                        _buildSearchField().fadeUp(1),
                         const SizedBox(height: 14),
-                        _buildSectorFilters(),
+                        _buildSectorFilters().fadeUp(2),
                         const SizedBox(height: 16),
                         const Text(
                           'Last close by trading date (historical)',
                           style: TextStyle(color: AppColors.muted, fontSize: 12),
-                        ),
+                        ).fadeUp(3),
                         const SizedBox(height: 2),
                       ]),
                     ),
@@ -177,7 +178,9 @@ class _TradeSelectScreenState extends State<TradeSelectScreen> {
                         delegate: SliverChildBuilderDelegate((context, index) {
                           final security = _filteredSecurities[index];
 
-                          return _buildSecurityRow(security);
+                          final row = _buildSecurityRow(security);
+                          // The first rows cascade in; later ones just appear.
+                          return index < 8 ? row.fadeUp(index, 120) : row;
                         }, childCount: _filteredSecurities.length),
                       ),
                     ),
@@ -185,7 +188,7 @@ class _TradeSelectScreenState extends State<TradeSelectScreen> {
                 ],
               ),
             ),
-            _buildBottomNavigation(),
+            _buildBottomNavigation().riseIn(),
           ],
         ),
       ),
@@ -394,7 +397,7 @@ class _TradeSelectScreenState extends State<TradeSelectScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.search_off, color: AppColors.muted, size: 38),
+            const Icon(Icons.search_off, color: AppColors.muted, size: 38).popIn(1),
             const SizedBox(height: 12),
             const Text(
               'No securities found',
@@ -456,7 +459,10 @@ class _TradeSelectScreenState extends State<TradeSelectScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.icon, color: selected ? AppColors.brass : AppColors.muted, size: 22),
+                  NavIconPop(
+                    selected: selected,
+                    child: Icon(item.icon, color: selected ? AppColors.brass : AppColors.muted, size: 22),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     item.label,

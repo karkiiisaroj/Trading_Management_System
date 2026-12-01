@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/theme.dart';
+import '../../../../core/widgets/widgets.dart';
 
 import '../../data/broker_models.dart';
 import '../../data/broker_repository.dart';
@@ -43,10 +44,11 @@ class BrokerNotificationsScreen extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final n in items)
+            for (final (i, n) in items.indexed)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: BrokerCard(
+                  hoverLift: true,
                   padding: const EdgeInsets.all(16),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -83,7 +85,7 @@ class BrokerNotificationsScreen extends StatelessWidget {
                       Text(n.time, style: AppTypography.caption),
                     ],
                   ),
-                ),
+                ).fadeUp(i, 60),
               ),
           ],
         );
