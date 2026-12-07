@@ -1,3 +1,481 @@
-from django.test import TestCase
+from datetime import timedelta
+from decimal import Decimal
 
-# Create your tests here.
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from rest_framework.test import APITestCase
+
+from accounts.models import Broker, BrokerInvestorAssignment, Investor, User
+from ipo.models import IPO
+from market.models import BrokerSecurityAssignment, Company, MarketData, Security
+from notifications.models import Notification
+from trading.models import Holding, Order, Trade, TradingAccount, Transaction
+
+PASSWORD = "Test@12345"
+
+
+def make_investor(username, client_id):
+    user = User.objects.create_user(username, password=PASSWORD, role=User.Role.INVESTOR)
+    return Investor.objects.create(user=user, client_id=client_id)
+
+
+def make_broker(username, code):
+    user = User.objects.create_user(username, password=PASSWORD, role=User.Role.BROKER)
+    return Broker.objects.create(user=user, broker_code=code, name=f"Broker {code}")
+
+
+class BaseCase(APITestCase):
+    def setUp(self):
+        self.inv1 = make_investor("inv1", "INV1")
+        self.inv2 = make_investor("inv2", "INV2")
+        self.brk1 = make_broker("brk1", "BRK1")
+        self.brk2 = make_broker("brk2", "BRK2")
+        BrokerInvestorAssignment.objects.create(broker=self.brk1, investor=self.inv1)
+
+        company = Company.objects.create(name="Co", registration_number="R1")
+        self.sec = Security.objects.create(company=company, symbol="AAA", name="AAA Ltd", isin="NP0000000001")
+        BrokerSecurityAssignment.objects.create(broker=self.brk1, security=self.sec)
+
+        self.acc1 = TradingAccount.objects.create(investor=self.inv1, broker=self.brk1, account_number="A1")
+        self.acc2 = TradingAccount.objects.create(investor=self.inv2, broker=self.brk1, account_number="A2")
+
+        today = timezone.localdate()
+        for i in range(1, 4):
+            MarketData.objects.create(
+                security=self.sec, trading_date=today - timedelta(days=i),
+                open_price=100, high_price=110, low_price=95, close_price=100 + i,
+                volume=1000, turnover=100000,
+            )
+
+    def login(self, username):
+        response = self.client.post(
+            "/api/v1/auth/login/", {"username": username, "password": PASSWORD}, format="json"
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
+        return response
+
+    def logout(self):
+        self.client.credentials()
+
+    def order_payload(self, **overrides):
+        data = {
+            "trading_account": self.acc1.pk,
+            "security": self.sec.pk,
+            "order_type": "BUY",
+            "quantity": "10",
+            "price": "100.00",
+        }
+        data.update(overrides)
+        return data
+
+
+class AuthTests(BaseCase):
+    def test_login_returns_role_and_tokens(self):
+        response = self.login("inv1")
+        self.assertEqual(response.data["role"], "INVESTOR")
+        self.assertIn("refresh", response.data)
+
+    def test_me_returns_own_profile_only(self):
+        self.login("inv1")
+        response = self.client.get("/api/v1/auth/me/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["investor"]["client_id"], "INV1")
+        self.assertIsNone(response.data["broker"])
+
+    def test_inactive_investor_cannot_login(self):
+        self.inv1.is_active = False
+        self.inv1.save()
+        response = self.client.post(
+            "/api/v1/auth/login/", {"username": "inv1", "password": PASSWORD}, format="json"
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_logout_blacklists_refresh_token(self):
+        login = self.login("inv1")
+        response = self.client.post("/api/v1/auth/logout/", {"refresh": login.data["refresh"]}, format="json")
+        self.assertEqual(response.status_code, 205)
+        again = self.client.post("/api/v1/auth/refresh/", {"refresh": login.data["refresh"]}, format="json")
+        self.assertEqual(again.status_code, 401)
+
+    def test_anonymous_gets_401(self):
+        self.assertEqual(self.client.get("/api/v1/trading/holdings/").status_code, 401)
+
+    def test_roles_are_separated(self):
+        self.login("brk1")
+        self.assertEqual(self.client.get("/api/v1/trading/holdings/").status_code, 403)
+        self.login("inv1")
+        self.assertEqual(self.client.get("/api/v1/broker/dashboard/").status_code, 403)
+
+
+class DataIntegrityTests(BaseCase):
+    def test_duplicate_market_data_rejected(self):
+        existing = MarketData.objects.first()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            MarketData.objects.create(
+                security=self.sec, trading_date=existing.trading_date,
+                open_price=1, high_price=2, low_price=1, close_price=1, volume=1, turnover=1,
+            )
+
+    def test_low_above_high_rejected(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            MarketData.objects.create(
+                security=self.sec, trading_date=timezone.localdate(),
+                open_price=10, high_price=5, low_price=9, close_price=7, volume=1, turnover=1,
+            )
+
+    def test_duplicate_holding_rejected(self):
+        Holding.objects.create(investor=self.inv1, security=self.sec, quantity=1, average_cost=1)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Holding.objects.create(investor=self.inv1, security=self.sec, quantity=1, average_cost=1)
+
+    def test_duplicate_assignment_rejected(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            BrokerInvestorAssignment.objects.create(broker=self.brk1, investor=self.inv1)
+
+    def test_profile_must_match_user_role(self):
+        wrong = User.objects.create_user("wrong", password=PASSWORD, role=User.Role.BROKER)
+        with self.assertRaises(DjangoValidationError):
+            Investor(user=wrong, client_id="X1").full_clean()
+
+
+class MarketTests(BaseCase):
+    def test_securities_and_historical_label(self):
+        self.login("inv1")
+        self.assertEqual(self.client.get("/api/v1/market/securities/").data["count"], 1)
+        response = self.client.get(f"/api/v1/market/securities/{self.sec.pk}/market-data/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["data_type"], "historical")
+        self.assertEqual(response.data["count"], 3)
+
+    def test_inactive_security_hidden(self):
+        self.sec.is_active = False
+        self.sec.save()
+        self.login("inv1")
+        self.assertEqual(self.client.get("/api/v1/market/securities/").data["count"], 0)
+        self.assertEqual(self.client.get(f"/api/v1/market/securities/{self.sec.pk}/").status_code, 404)
+
+    def test_date_filter(self):
+        self.login("inv1")
+        cutoff = (timezone.localdate() - timedelta(days=1)).isoformat()
+        response = self.client.get(f"/api/v1/market/securities/{self.sec.pk}/market-data/?to_date={cutoff}")
+        self.assertEqual(response.data["count"], 3)
+        response = self.client.get(
+            f"/api/v1/market/securities/{self.sec.pk}/market-data/?from_date={timezone.localdate().isoformat()}"
+        )
+        self.assertEqual(response.data["count"], 0)
+
+
+class InvestorOrderTests(BaseCase):
+    def test_place_buy_order(self):
+        self.login("inv1")
+        response = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.data["status"], "PENDING")
+        self.assertEqual(response.data["estimated_value"], "1000.00")
+        self.assertTrue(Notification.objects.filter(investor=self.inv1, notification_type="ORDER").exists())
+
+    def test_invalid_orders_rejected(self):
+        self.login("inv1")
+        for bad in (
+            {"quantity": "0"}, {"quantity": "-5"}, {"price": "0"},
+            {"order_type": "HOLD"}, {"security": 9999},
+        ):
+            response = self.client.post("/api/v1/trading/orders/", self.order_payload(**bad), format="json")
+            self.assertEqual(response.status_code, 400, bad)
+
+    def test_cannot_use_someone_elses_account(self):
+        self.login("inv1")
+        response = self.client.post(
+            "/api/v1/trading/orders/", self.order_payload(trading_account=self.acc2.pk), format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_inactive_account_rejected(self):
+        self.acc1.is_active = False
+        self.acc1.save()
+        self.login("inv1")
+        response = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_sell_more_than_held_rejected(self):
+        Holding.objects.create(investor=self.inv1, security=self.sec, quantity=5, average_cost=90)
+        self.login("inv1")
+        response = self.client.post(
+            "/api/v1/trading/orders/", self.order_payload(order_type="SELL", quantity="6"), format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+        ok = self.client.post(
+            "/api/v1/trading/orders/", self.order_payload(order_type="SELL", quantity="5"), format="json"
+        )
+        self.assertEqual(ok.status_code, 201)
+
+    def test_open_sells_reserve_holding(self):
+        Holding.objects.create(investor=self.inv1, security=self.sec, quantity=10, average_cost=90)
+        self.login("inv1")
+        first = self.client.post(
+            "/api/v1/trading/orders/", self.order_payload(order_type="SELL", quantity="7"), format="json"
+        )
+        self.assertEqual(first.status_code, 201)
+        second = self.client.post(
+            "/api/v1/trading/orders/", self.order_payload(order_type="SELL", quantity="4"), format="json"
+        )
+        self.assertEqual(second.status_code, 400)
+
+    def test_preview_does_not_save(self):
+        self.login("inv1")
+        response = self.client.post("/api/v1/trading/orders/preview/", self.order_payload(), format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["estimated_value"], "1000.00")
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_cancel_rules(self):
+        self.login("inv1")
+        created = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json")
+        order_id = created.data["id"]
+        cancelled = self.client.post(f"/api/v1/trading/orders/{order_id}/cancel/")
+        self.assertEqual(cancelled.status_code, 200)
+        self.assertEqual(cancelled.data["status"], "CANCELLED")
+        again = self.client.post(f"/api/v1/trading/orders/{order_id}/cancel/")
+        self.assertEqual(again.status_code, 400)
+
+    def test_investor_cannot_see_other_investors_orders(self):
+        self.login("inv1")
+        created = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json")
+        order_id = created.data["id"]
+        self.login("inv2")
+        self.assertEqual(self.client.get("/api/v1/trading/orders/").data["count"], 0)
+        self.assertEqual(self.client.get(f"/api/v1/trading/orders/{order_id}/").status_code, 404)
+        self.assertEqual(self.client.post(f"/api/v1/trading/orders/{order_id}/cancel/").status_code, 404)
+
+
+class BrokerLifecycleTests(BaseCase):
+    def place_and_submit(self, **overrides):
+        self.login("inv1")
+        created = self.client.post("/api/v1/trading/orders/", self.order_payload(**overrides), format="json")
+        self.assertEqual(created.status_code, 201, created.content)
+        order_id = created.data["id"]
+        self.login("brk1")
+        submitted = self.client.post(f"/api/v1/broker/orders/{order_id}/submit/")
+        self.assertEqual(submitted.status_code, 200, submitted.content)
+        return order_id
+
+    def test_full_buy_lifecycle(self):
+        order_id = self.place_and_submit()
+        done = self.client.post(f"/api/v1/broker/orders/{order_id}/execute/", {}, format="json")
+        self.assertEqual(done.status_code, 200, done.content)
+        self.assertEqual(done.data["status"], "EXECUTED")
+        self.assertEqual(Decimal(done.data["executed_quantity"]), Decimal("10"))
+
+        trade = Trade.objects.get(order_id=order_id)
+        self.assertEqual(trade.quantity, Decimal("10"))
+        self.assertEqual(trade.transaction.amount, Decimal("1000.00"))
+        self.assertEqual(trade.transaction.transaction_type, "BUY")
+
+        holding = Holding.objects.get(investor=self.inv1, security=self.sec)
+        self.assertEqual(holding.quantity, Decimal("10"))
+        self.assertEqual(holding.average_cost, Decimal("100"))
+        self.assertTrue(Notification.objects.filter(investor=self.inv1, notification_type="TRADE").exists())
+
+    def test_partial_fills_and_weighted_average_cost(self):
+        order_id = self.place_and_submit(quantity="10", price="100.00")
+        first = self.client.post(
+            f"/api/v1/broker/orders/{order_id}/execute/",
+            {"quantity": "4", "execution_price": "90.00"}, format="json",
+        )
+        self.assertEqual(first.data["status"], "PARTIALLY_EXECUTED")
+        second = self.client.post(
+            f"/api/v1/broker/orders/{order_id}/execute/",
+            {"quantity": "6", "execution_price": "100.00"}, format="json",
+        )
+        self.assertEqual(second.data["status"], "EXECUTED")
+        self.assertEqual(Trade.objects.filter(order_id=order_id).count(), 2)
+        holding = Holding.objects.get(investor=self.inv1, security=self.sec)
+        self.assertEqual(holding.quantity, Decimal("10"))
+        # (4*90 + 6*100) / 10 = 96
+        self.assertEqual(holding.average_cost, Decimal("96"))
+
+    def test_cannot_overfill(self):
+        order_id = self.place_and_submit(quantity="10")
+        response = self.client.post(
+            f"/api/v1/broker/orders/{order_id}/execute/", {"quantity": "11"}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Trade.objects.count(), 0)
+
+    def test_limit_price_rules(self):
+        order_id = self.place_and_submit(order_type="BUY", price="100.00")
+        response = self.client.post(
+            f"/api/v1/broker/orders/{order_id}/execute/", {"execution_price": "101.00"}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_sell_updates_holding_and_clears_it(self):
+        Holding.objects.create(investor=self.inv1, security=self.sec, quantity=10, average_cost=80)
+        order_id = self.place_and_submit(order_type="SELL", quantity="10", price="100.00")
+        done = self.client.post(
+            f"/api/v1/broker/orders/{order_id}/execute/", {"execution_price": "105.00"}, format="json"
+        )
+        self.assertEqual(done.status_code, 200, done.content)
+        holding = Holding.objects.get(investor=self.inv1, security=self.sec)
+        self.assertEqual(holding.quantity, Decimal("0"))
+        self.assertEqual(holding.average_cost, Decimal("0"))
+        self.assertEqual(Transaction.objects.get(trade__order_id=order_id).transaction_type, "SELL")
+        self.login("inv1")
+        self.assertEqual(self.client.get("/api/v1/trading/holdings/").data["count"], 0)
+
+    def test_execute_requires_submission(self):
+        self.login("inv1")
+        created = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json")
+        self.login("brk1")
+        response = self.client.post(f"/api/v1/broker/orders/{created.data['id']}/execute/", {}, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_reject_flow(self):
+        self.login("inv1")
+        created = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json")
+        self.login("brk1")
+        response = self.client.post(
+            f"/api/v1/broker/orders/{created.data['id']}/reject/", {"reason": "Price out of range"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "REJECTED")
+        again = self.client.post(f"/api/v1/broker/orders/{created.data['id']}/submit/")
+        self.assertEqual(again.status_code, 400)
+
+    def test_broker_cannot_touch_unassigned_investor(self):
+        # inv2 has no active assignment to brk1, so acc2 is outside brk1's scope.
+        order = Order.objects.create(
+            trading_account=self.acc2, security=self.sec, order_type="BUY", quantity=1, price=100
+        )
+        self.login("brk1")
+        self.assertEqual(self.client.post(f"/api/v1/broker/orders/{order.pk}/submit/").status_code, 404)
+        self.assertEqual(self.client.get("/api/v1/broker/orders/").data["count"], 0)
+        self.assertEqual(self.client.get(f"/api/v1/broker/investors/{self.inv2.pk}/").status_code, 404)
+
+    def test_other_broker_sees_nothing(self):
+        self.place_and_submit()
+        self.login("brk2")
+        self.assertEqual(self.client.get("/api/v1/broker/orders/").data["count"], 0)
+        self.assertEqual(self.client.get("/api/v1/broker/investors/").data["count"], 0)
+
+    def test_broker_needs_security_assignment(self):
+        BrokerSecurityAssignment.objects.filter(broker=self.brk1).update(is_active=False)
+        self.login("inv1")
+        created = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json")
+        self.login("brk1")
+        response = self.client.post(f"/api/v1/broker/orders/{created.data['id']}/submit/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_inactive_assignment_removes_access(self):
+        BrokerInvestorAssignment.objects.filter(broker=self.brk1, investor=self.inv1).update(is_active=False)
+        self.login("brk1")
+        self.assertEqual(self.client.get("/api/v1/broker/investors/").data["count"], 0)
+
+    def test_broker_views_investor_portfolio_and_dashboard(self):
+        order_id = self.place_and_submit()
+        self.client.post(f"/api/v1/broker/orders/{order_id}/execute/", {}, format="json")
+        portfolio = self.client.get(f"/api/v1/broker/investors/{self.inv1.pk}/portfolio/")
+        self.assertEqual(portfolio.status_code, 200)
+        self.assertEqual(portfolio.data["summary"]["holding_count"], 1)
+        dashboard = self.client.get("/api/v1/broker/dashboard/")
+        self.assertEqual(dashboard.data["investors"], 1)
+        self.assertEqual(dashboard.data["trades_today"], 1)
+        self.assertEqual(self.client.get("/api/v1/broker/trades/").data["count"], 1)
+        self.assertEqual(self.client.get("/api/v1/broker/transactions/").data["count"], 1)
+
+    def test_investor_sees_own_trades_and_transactions(self):
+        order_id = self.place_and_submit()
+        self.client.post(f"/api/v1/broker/orders/{order_id}/execute/", {}, format="json")
+        self.login("inv1")
+        self.assertEqual(self.client.get("/api/v1/trading/trades/").data["count"], 1)
+        self.assertEqual(self.client.get("/api/v1/trading/transactions/").data["count"], 1)
+        portfolio = self.client.get("/api/v1/trading/portfolio/")
+        self.assertEqual(portfolio.data["summary"]["total_invested"], "1000.00")
+        self.login("inv2")
+        self.assertEqual(self.client.get("/api/v1/trading/trades/").data["count"], 0)
+
+
+class IPOTests(BaseCase):
+    def make_ipo(self, **overrides):
+        today = timezone.localdate()
+        data = dict(
+            security=self.sec, issue_name="IPO One", issue_price=100, total_units=10000,
+            minimum_units=10, maximum_units=100,
+            opening_date=today - timedelta(days=1), closing_date=today + timedelta(days=3),
+            status=IPO.Status.OPEN,
+        )
+        data.update(overrides)
+        return IPO.objects.create(**data)
+
+    def test_apply_flow(self):
+        ipo = self.make_ipo()
+        self.login("inv1")
+        listing = self.client.get("/api/v1/ipo/")
+        self.assertTrue(listing.data["results"][0]["open_for_applications"])
+        response = self.client.post("/api/v1/ipo/applications/", {"ipo": ipo.pk, "requested_units": 20}, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.data["amount_payable"], "2000.00")
+        duplicate = self.client.post("/api/v1/ipo/applications/", {"ipo": ipo.pk, "requested_units": 20}, format="json")
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertEqual(self.client.get("/api/v1/ipo/applications/").data["count"], 1)
+
+    def test_unit_limits(self):
+        ipo = self.make_ipo()
+        self.login("inv1")
+        for units in (5, 101):
+            response = self.client.post("/api/v1/ipo/applications/", {"ipo": ipo.pk, "requested_units": units}, format="json")
+            self.assertEqual(response.status_code, 400, units)
+
+    def test_closed_or_upcoming_not_open(self):
+        today = timezone.localdate()
+        closed = self.make_ipo(issue_name="Closed", status=IPO.Status.CLOSED)
+        expired = self.make_ipo(
+            issue_name="Expired", opening_date=today - timedelta(days=10), closing_date=today - timedelta(days=2)
+        )
+        self.login("inv1")
+        for ipo in (closed, expired):
+            response = self.client.post("/api/v1/ipo/applications/", {"ipo": ipo.pk, "requested_units": 20}, format="json")
+            self.assertEqual(response.status_code, 400, ipo.issue_name)
+
+    def test_applications_are_private(self):
+        ipo = self.make_ipo()
+        self.login("inv1")
+        self.client.post("/api/v1/ipo/applications/", {"ipo": ipo.pk, "requested_units": 20}, format="json")
+        self.login("inv2")
+        self.assertEqual(self.client.get("/api/v1/ipo/applications/").data["count"], 0)
+
+    def test_allotment_cannot_exceed_request(self):
+        ipo = self.make_ipo()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            from ipo.models import IPOApplication
+            IPOApplication.objects.create(investor=self.inv1, ipo=ipo, requested_units=10, allotted_units=11)
+
+
+class NotificationTests(BaseCase):
+    def test_privacy_and_read_state(self):
+        mine = Notification.objects.create(investor=self.inv1, title="Mine", message="m")
+        theirs = Notification.objects.create(investor=self.inv2, title="Theirs", message="t")
+        self.login("inv1")
+        listing = self.client.get("/api/v1/notifications/")
+        self.assertEqual(listing.data["count"], 1)
+        self.assertEqual(self.client.get("/api/v1/notifications/unread-count/").data["unread"], 1)
+        self.assertEqual(self.client.post(f"/api/v1/notifications/{theirs.pk}/read/").status_code, 404)
+        read = self.client.post(f"/api/v1/notifications/{mine.pk}/read/")
+        self.assertTrue(read.data["is_read"])
+        self.assertEqual(self.client.get("/api/v1/notifications/unread-count/").data["unread"], 0)
+
+    def test_mark_all_read(self):
+        Notification.objects.create(investor=self.inv1, title="a", message="a")
+        Notification.objects.create(investor=self.inv1, title="b", message="b")
+        self.login("inv1")
+        self.assertEqual(self.client.post("/api/v1/notifications/read-all/").data["marked_read"], 2)
+
+
+class SeedCommandTests(APITestCase):
+    def test_seed_runs_twice(self):
+        from django.core.management import call_command
+        call_command("seed_demo", verbosity=0)
+        call_command("seed_demo", verbosity=0)
+        self.assertEqual(Investor.objects.filter(client_id="INV001").count(), 1)
