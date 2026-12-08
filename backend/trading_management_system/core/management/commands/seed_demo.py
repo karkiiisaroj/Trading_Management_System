@@ -37,6 +37,10 @@ class Command(BaseCommand):
             defaults={"user": broker_user, "name": "Demo Broker", "email": "broker@example.com"},
         )
         BrokerInvestorAssignment.objects.get_or_create(broker=broker, investor=investor)
+        if not investor.pin_set:
+            from django.contrib.auth.hashers import make_password
+            investor.pin_hash = make_password("1234")  # demo only
+            investor.save(update_fields=["pin_hash"])
         account, _ = TradingAccount.objects.get_or_create(
             account_number="ACC0001", defaults={"investor": investor, "broker": broker}
         )

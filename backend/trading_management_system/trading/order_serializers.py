@@ -18,8 +18,14 @@ class TradingAccountSerializer(serializers.ModelSerializer):
 
 
 class OrderCreateSerializer(serializers.Serializer):
-    trading_account = serializers.IntegerField()
-    security = serializers.IntegerField()
+    """Accounts and securities may be given by id OR by business key."""
+
+    trading_account = serializers.IntegerField(required=False)
+    account_number = serializers.CharField(required=False, max_length=30)
+    security = serializers.IntegerField(required=False)
+    symbol = serializers.CharField(required=False, max_length=20)
+    request_id = serializers.CharField(required=False, max_length=64)
+    authorization_token = serializers.CharField(required=False, write_only=True)
     order_type = serializers.ChoiceField(choices=Order.OrderType.choices)
     quantity = serializers.DecimalField(
         max_digits=18, decimal_places=4, min_value=Decimal("0.0001")
@@ -27,6 +33,17 @@ class OrderCreateSerializer(serializers.Serializer):
     price = serializers.DecimalField(
         max_digits=14, decimal_places=2, min_value=Decimal("0.01")
     )
+
+    def validate(self, attrs):
+        if "trading_account" not in attrs and "account_number" not in attrs:
+            raise serializers.ValidationError(
+                {"trading_account": "Provide trading_account or account_number."}
+            )
+        if "security" not in attrs and "symbol" not in attrs:
+            raise serializers.ValidationError(
+                {"security": "Provide security or symbol."}
+            )
+        return attrs
 
 
 class OrderSerializer(serializers.ModelSerializer):
@@ -43,7 +60,7 @@ class OrderSerializer(serializers.ModelSerializer):
         model = Order
         fields = [
             "id", "account_number", "symbol", "order_type", "quantity",
-            "price", "estimated_value", "executed_quantity", "status",
+            "price", "estimated_value", "executed_quantity", "status", "rejection_reason", "request_id",
             "created_at", "updated_at",
         ]
         read_only_fields = fields

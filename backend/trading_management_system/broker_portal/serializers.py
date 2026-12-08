@@ -4,7 +4,9 @@ from rest_framework import serializers
 
 from accounts.models import Investor
 from trading.models import TradingAccount
-from trading.order_serializers import OrderSerializer
+from trading.order_serializers import OrderSerializer, TradeSerializer, TransactionSerializer
+
+from .models import BrokerActivity
 
 
 class BrokerInvestorSerializer(serializers.ModelSerializer):
@@ -58,3 +60,41 @@ class BrokerDashboardSerializer(serializers.Serializer):
     pending_orders = serializers.IntegerField()
     submitted_orders = serializers.IntegerField()
     trades_today = serializers.IntegerField()
+
+
+class BrokerTradeSerializer(TradeSerializer):
+    client_id = serializers.CharField(
+        source="order.trading_account.investor.client_id", read_only=True
+    )
+
+    class Meta(TradeSerializer.Meta):
+        fields = TradeSerializer.Meta.fields + ["client_id"]
+        read_only_fields = fields
+
+
+class BrokerTransactionSerializer(TransactionSerializer):
+    client_id = serializers.CharField(
+        source="trade.order.trading_account.investor.client_id", read_only=True
+    )
+
+    class Meta(TransactionSerializer.Meta):
+        fields = TransactionSerializer.Meta.fields + ["client_id"]
+        read_only_fields = fields
+
+
+class BrokerActivitySerializer(serializers.ModelSerializer):
+    client_id = serializers.CharField(
+        source="order.trading_account.investor.client_id", read_only=True
+    )
+
+    class Meta:
+        model = BrokerActivity
+        fields = ["id", "created_at", "action", "client_id", "order", "details"]
+        read_only_fields = fields
+
+
+class BrokerNotificationSerializer(serializers.Serializer):
+    kind = serializers.CharField()
+    title = serializers.CharField()
+    message = serializers.CharField()
+    time = serializers.DateTimeField()

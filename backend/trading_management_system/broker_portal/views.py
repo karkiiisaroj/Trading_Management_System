@@ -1,3 +1,4 @@
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
@@ -8,20 +9,28 @@ from rest_framework.views import APIView
 
 from accounts.models import Investor
 from accounts.serializers import BrokerProfileSerializer
-from core.permissions import IsActiveBroker
+from core.permissions import IsActiveBroker, IsBrokerUser
 from market.serializers import SecuritySerializer
 from trading.models import Order, Trade, TradingAccount, Transaction
-from trading.order_serializers import TradeSerializer, TransactionSerializer
+from market.models import MarketData
+from market.serializers import MarketDataSerializer
+from core.pagination import HistoricalDataPagination
+from market.filters import MarketDataFilter
 from trading.serializers import PortfolioSerializer
 from trading.views import build_portfolio
 
 from . import services
+from .models import BrokerActivity
 from .scope import assigned_investors, authorised_securities, managed_accounts
 from .serializers import (
     BrokerAccountSerializer,
     BrokerDashboardSerializer,
     BrokerInvestorSerializer,
+    BrokerActivitySerializer,
+    BrokerNotificationSerializer,
     BrokerOrderSerializer,
+    BrokerTradeSerializer,
+    BrokerTransactionSerializer,
     ExecuteInputSerializer,
     RejectInputSerializer,
 )
@@ -54,7 +63,7 @@ class DashboardView(APIView):
 
 
 class ProfileView(APIView):
-    permission_classes = [IsActiveBroker]
+    permission_classes = [IsBrokerUser]
     serializer_class = BrokerProfileSerializer
 
     def get(self, request):
@@ -71,22 +80,31 @@ class InvestorListView(ListAPIView):
         return assigned_investors(_broker(self.request)).order_by("client_id")
 
 
-class InvestorDetailView(RetrieveAPIView):
-    serializer_class = BrokerInvestorSerializer
+def _find_investor(broker, ref):
+    """ref is a client_id (e.g. INV001) or a numeric id; scoped to the broker."""
+    qs = assigned_investors(broker)
+    found = qs.filter(client_id=ref).first()
+    if found is None and str(ref).isdigit():
+        found = qs.filter(pk=int(ref)).first()
+    if found is None:
+        raise Http404
+    return found
+
+
+class InvestorDetailView(APIView):
     permission_classes = [IsActiveBroker]
 
-    def get_queryset(self):
-        if getattr(self, "swagger_fake_view", False):
-            return Investor.objects.none()
-        return assigned_investors(_broker(self.request))
+    @extend_schema(responses=BrokerInvestorSerializer)
+    def get(self, request, ref):
+        return Response(BrokerInvestorSerializer(_find_investor(_broker(request), ref)).data)
 
 
 class InvestorPortfolioView(APIView):
     permission_classes = [IsActiveBroker]
 
     @extend_schema(responses=PortfolioSerializer)
-    def get(self, request, pk):
-        investor = get_object_or_404(assigned_investors(_broker(request)), pk=pk)
+    def get(self, request, ref):
+        investor = _find_investor(_broker(request), ref)
         return Response(build_portfolio(investor))
 
 
@@ -179,7 +197,7 @@ class OrderExecuteView(APIView):
 
 
 class TradeListView(ListAPIView):
-    serializer_class = TradeSerializer
+    serializer_class = BrokerTradeSerializer
     permission_classes = [IsActiveBroker]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["order", "status"]
@@ -193,7 +211,7 @@ class TradeListView(ListAPIView):
 
 
 class TransactionListView(ListAPIView):
-    serializer_class = TransactionSerializer
+    serializer_class = BrokerTransactionSerializer
     permission_classes = [IsActiveBroker]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["transaction_type", "status"]
@@ -204,3 +222,73 @@ class TransactionListView(ListAPIView):
         return Transaction.objects.filter(
             trade__order__trading_account__in=managed_accounts(_broker(self.request))
         ).select_related("trade__order__security")
+
+
+class SecurityMarketDataView(ListAPIView):
+    """Historical prices for a security this broker is authorised to trade."""
+
+    serializer_class = MarketDataSerializer
+    permission_classes = [IsActiveBroker]
+    pagination_class = HistoricalDataPagination
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = MarketDataFilter
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return MarketData.objects.none()
+        security = get_object_or_404(
+            authorised_securities(_broker(self.request)), pk=self.kwargs["security_id"]
+        )
+        return MarketData.objects.filter(security=security)
+
+
+class ActivityListView(ListAPIView):
+    serializer_class = BrokerActivitySerializer
+    permission_classes = [IsActiveBroker]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["action", "order"]
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return BrokerActivity.objects.none()
+        return BrokerActivity.objects.filter(broker=_broker(self.request)).select_related(
+            "order__trading_account__investor"
+        )
+
+
+class NotificationListView(APIView):
+    """Broker alerts, built from live data (the ERD has no broker notification table)."""
+
+    permission_classes = [IsActiveBroker]
+
+    @extend_schema(responses=BrokerNotificationSerializer(many=True))
+    def get(self, request):
+        accounts = managed_accounts(_broker(request))
+        items = []
+        pending = (
+            Order.objects.filter(trading_account__in=accounts, status=Order.Status.PENDING)
+            .select_related("trading_account__investor", "security")
+            .order_by("-created_at")[:25]
+        )
+        for o in pending:
+            items.append({
+                "kind": "ORDER",
+                "title": "New order waiting",
+                "message": f"{o.trading_account.investor.client_id}: {o.order_type} "
+                           f"{o.quantity:f} {o.security.symbol} @ {o.price}",
+                "time": o.created_at,
+            })
+        for t in (
+            Trade.objects.filter(order__trading_account__in=accounts)
+            .select_related("order__trading_account__investor", "order__security")
+            .order_by("-executed_at")[:25]
+        ):
+            items.append({
+                "kind": "TRADE",
+                "title": "Trade executed",
+                "message": f"{t.order.trading_account.investor.client_id}: "
+                           f"{t.quantity:f} {t.order.security.symbol} @ {t.execution_price}",
+                "time": t.executed_at,
+            })
+        items.sort(key=lambda i: i["time"], reverse=True)
+        return Response(BrokerNotificationSerializer(items[:30], many=True).data)

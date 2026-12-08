@@ -5,7 +5,10 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-from .serializers import LoginSerializer, MeSerializer
+from core.permissions import IsActiveInvestor
+
+from . import pin as pin_service
+from .serializers import LoginSerializer, MeSerializer, SetPinSerializer
 
 
 class LoginView(TokenObtainPairView):
@@ -41,3 +44,21 @@ class MeView(APIView):
 
     def get(self, request):
         return Response(MeSerializer(request.user).data)
+
+
+class SetPinView(APIView):
+    """Set or change the trading PIN. Needs the account password."""
+
+    permission_classes = [IsActiveInvestor]
+    serializer_class = SetPinSerializer
+
+    def post(self, request):
+        serializer = SetPinSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        pin_service.set_pin(
+            investor=request.user.investor_profile,
+            user=request.user,
+            password=serializer.validated_data["password"],
+            new_pin=serializer.validated_data["new_pin"],
+        )
+        return Response({"detail": "Trading PIN saved."})

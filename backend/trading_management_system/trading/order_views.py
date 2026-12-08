@@ -1,9 +1,11 @@
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import status
+from drf_spectacular.utils import extend_schema
+from rest_framework import serializers, status
 from rest_framework.generics import ListAPIView, ListCreateAPIView, RetrieveAPIView
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts import pin as pin_service
 from core.permissions import IsActiveInvestor
 
 from . import services
@@ -53,9 +55,64 @@ class OrderListCreateView(ListCreateAPIView):
         serializer = OrderCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         investor = _investor(request)
-        order = services.place_order(investor=investor, **serializer.validated_data)
+        data = services.resolve_refs(investor, serializer.validated_data)
+
+        # A retried request returns the original order without a new approval.
+        existing = services.find_by_request_id(investor, data)
+        if existing is not None:
+            saved = services.investor_orders(investor).get(pk=existing.pk)
+            return Response(OrderSerializer(saved).data, status=status.HTTP_200_OK)
+
+        pin_service.consume(
+            investor=investor,
+            token=request.data.get("authorization_token"),
+            order_fingerprint=pin_service.fingerprint(**_fingerprint_args(data)),
+        )
+        order, created = services.place_order(investor=investor, **data)
         saved = services.investor_orders(investor).get(pk=order.pk)
-        return Response(OrderSerializer(saved).data, status=status.HTTP_201_CREATED)
+        return Response(
+            OrderSerializer(saved).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+def _fingerprint_args(data):
+    return {
+        "trading_account": data["trading_account"],
+        "security": data["security"],
+        "order_type": data["order_type"],
+        "quantity": data["quantity"],
+        "price": data["price"],
+    }
+
+
+class AuthorizeInputSerializer(OrderCreateSerializer):
+    pin = serializers.CharField(write_only=True, max_length=6)
+
+
+class AuthorizeOutputSerializer(serializers.Serializer):
+    authorization_token = serializers.CharField()
+    expires_at = serializers.DateTimeField()
+
+
+class OrderAuthorizeView(APIView):
+    """Enter the trading PIN to get a single-use approval for exactly this order."""
+
+    permission_classes = [IsActiveInvestor]
+    serializer_class = AuthorizeInputSerializer
+
+    @extend_schema(request=AuthorizeInputSerializer, responses=AuthorizeOutputSerializer)
+    def post(self, request):
+        serializer = AuthorizeInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        investor = _investor(request)
+        data = services.resolve_refs(investor, serializer.validated_data)
+        token, expires_at = pin_service.authorize_or_raise(
+            investor=investor,
+            pin=data["pin"],
+            order_fingerprint=pin_service.fingerprint(**_fingerprint_args(data)),
+        )
+        return Response({"authorization_token": token, "expires_at": expires_at})
 
 
 class OrderPreviewView(APIView):
@@ -67,10 +124,15 @@ class OrderPreviewView(APIView):
     def post(self, request):
         serializer = OrderCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
-        account, security = services.validate_order(
-            investor=_investor(request), **data
-        )
+        investor = _investor(request)
+        data = services.resolve_refs(investor, serializer.validated_data)
+        try:
+            account, security = services.validate_order(investor=investor, **data)
+        except services.RuleViolation as violation:
+            # Preview never records anything.
+            raise services.OrderRefused(
+                {"code": violation.code, "detail": violation.message}
+            )
         return Response(
             {
                 "trading_account": account.account_number,

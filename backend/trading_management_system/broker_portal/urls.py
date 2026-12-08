@@ -1,6 +1,9 @@
 from django.urls import path
 
 from .views import (
+    ActivityListView,
+    NotificationListView,
+    SecurityMarketDataView,
     AccountListView,
     DashboardView,
     InvestorDetailView,
@@ -21,10 +24,13 @@ urlpatterns = [
     path("dashboard/", DashboardView.as_view(), name="broker-dashboard"),
     path("profile/", ProfileView.as_view(), name="broker-profile"),
     path("investors/", InvestorListView.as_view(), name="broker-investors"),
-    path("investors/<int:pk>/", InvestorDetailView.as_view(), name="broker-investor-detail"),
-    path("investors/<int:pk>/portfolio/", InvestorPortfolioView.as_view(), name="broker-investor-portfolio"),
+    path("investors/<str:ref>/", InvestorDetailView.as_view(), name="broker-investor-detail"),
+    path("investors/<str:ref>/portfolio/", InvestorPortfolioView.as_view(), name="broker-investor-portfolio"),
     path("accounts/", AccountListView.as_view(), name="broker-accounts"),
     path("securities/", SecurityListView.as_view(), name="broker-securities"),
+    path("securities/<int:security_id>/market-data/", SecurityMarketDataView.as_view(), name="broker-security-market-data"),
+    path("activity/", ActivityListView.as_view(), name="broker-activity"),
+    path("notifications/", NotificationListView.as_view(), name="broker-notifications"),
     path("orders/", OrderListView.as_view(), name="broker-orders"),
     path("orders/<int:pk>/", OrderDetailView.as_view(), name="broker-order-detail"),
     path("orders/<int:pk>/submit/", OrderSubmitView.as_view(), name="broker-order-submit"),

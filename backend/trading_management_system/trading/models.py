@@ -68,12 +68,21 @@ class Order(models.Model):
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.PENDING
     )
+    # Client-supplied key so a retried request never creates a duplicate order.
+    request_id = models.CharField(max_length=64, null=True, blank=True)
+    # Why the order was rejected (by a trade-desk rule or by the broker).
+    rejection_reason = models.CharField(max_length=255, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-created_at", "-id"]
         constraints = [
+            models.UniqueConstraint(
+                fields=["trading_account", "request_id"],
+                condition=Q(request_id__isnull=False),
+                name="order_request_id_unique_per_account",
+            ),
             models.CheckConstraint(
                 condition=Q(quantity__gt=0), name="order_quantity_positive"
             ),

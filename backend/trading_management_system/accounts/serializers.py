@@ -21,18 +21,21 @@ class LoginSerializer(TokenObtainPairSerializer):
             if profile is None or not profile.is_active:
                 raise AuthenticationFailed("This investor account is not active.")
         elif user.role == User.Role.BROKER:
-            profile = getattr(user, "broker_profile", None)
-            if profile is None or not profile.is_active:
-                raise AuthenticationFailed("This broker account is not active.")
+            # Inactive brokers may sign in so the app can show their status;
+            # IsActiveBroker still blocks every action except the profile.
+            if getattr(user, "broker_profile", None) is None:
+                raise AuthenticationFailed("No broker profile exists for this user.")
 
         data["role"] = user.role
         return data
 
 
 class InvestorProfileSerializer(serializers.ModelSerializer):
+    pin_set = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = Investor
-        fields = ["client_id", "phone", "is_active", "created_at"]
+        fields = ["client_id", "phone", "is_active", "pin_set", "created_at"]
 
 
 class BrokerProfileSerializer(serializers.ModelSerializer):
@@ -55,3 +58,8 @@ class MeSerializer(serializers.ModelSerializer):
             "id", "username", "first_name", "last_name",
             "email", "role", "investor", "broker",
         ]
+
+
+class SetPinSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True)
+    new_pin = serializers.CharField(write_only=True, max_length=6)

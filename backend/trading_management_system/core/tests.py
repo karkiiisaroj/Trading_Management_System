@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
@@ -25,6 +26,7 @@ def make_broker(username, code):
     return Broker.objects.create(user=user, broker_code=code, name=f"Broker {code}")
 
 
+@override_settings(TRADING_PIN_REQUIRED=False)
 class BaseCase(APITestCase):
     def setUp(self):
         self.inv1 = make_investor("inv1", "INV1")
@@ -205,7 +207,7 @@ class InvestorOrderTests(BaseCase):
         response = self.client.post(
             "/api/v1/trading/orders/", self.order_payload(order_type="SELL", quantity="6"), format="json"
         )
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 422)
         ok = self.client.post(
             "/api/v1/trading/orders/", self.order_payload(order_type="SELL", quantity="5"), format="json"
         )
@@ -221,7 +223,7 @@ class InvestorOrderTests(BaseCase):
         second = self.client.post(
             "/api/v1/trading/orders/", self.order_payload(order_type="SELL", quantity="4"), format="json"
         )
-        self.assertEqual(second.status_code, 400)
+        self.assertEqual(second.status_code, 422)
 
     def test_preview_does_not_save(self):
         self.login("inv1")
@@ -361,9 +363,9 @@ class BrokerLifecycleTests(BaseCase):
         self.assertEqual(self.client.get("/api/v1/broker/investors/").data["count"], 0)
 
     def test_broker_needs_security_assignment(self):
-        BrokerSecurityAssignment.objects.filter(broker=self.brk1).update(is_active=False)
         self.login("inv1")
         created = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json")
+        BrokerSecurityAssignment.objects.filter(broker=self.brk1).update(is_active=False)
         self.login("brk1")
         response = self.client.post(f"/api/v1/broker/orders/{created.data['id']}/submit/")
         self.assertEqual(response.status_code, 403)
@@ -479,3 +481,304 @@ class SeedCommandTests(APITestCase):
         call_command("seed_demo", verbosity=0)
         call_command("seed_demo", verbosity=0)
         self.assertEqual(Investor.objects.filter(client_id="INV001").count(), 1)
+
+
+class Sprint1Tests(BaseCase):
+    def test_order_by_business_keys(self):
+        self.login("inv1")
+        payload = {"account_number": "A1", "symbol": "aaa", "order_type": "BUY",
+                   "quantity": "10", "price": "100.00"}
+        response = self.client.post("/api/v1/trading/orders/", payload, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.data["symbol"], "AAA")
+
+    def test_business_key_of_other_investors_account_rejected(self):
+        self.login("inv1")
+        payload = {"account_number": "A2", "symbol": "AAA", "order_type": "BUY",
+                   "quantity": "1", "price": "100.00"}
+        response = self.client.post("/api/v1/trading/orders/", payload, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_missing_account_reference_rejected(self):
+        self.login("inv1")
+        payload = {"symbol": "AAA", "order_type": "BUY", "quantity": "1", "price": "100.00"}
+        self.assertEqual(self.client.post("/api/v1/trading/orders/", payload, format="json").status_code, 400)
+
+    def test_request_id_prevents_duplicates(self):
+        self.login("inv1")
+        payload = self.order_payload(request_id="req-1")
+        first = self.client.post("/api/v1/trading/orders/", payload, format="json")
+        second = self.client.post("/api/v1/trading/orders/", payload, format="json")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(first.data["id"], second.data["id"])
+        self.assertEqual(Order.objects.count(), 1)
+
+    def test_inactive_broker_can_login_but_only_see_profile(self):
+        self.brk1.is_active = False
+        self.brk1.save()
+        self.login("brk1")
+        profile = self.client.get("/api/v1/broker/profile/")
+        self.assertEqual(profile.status_code, 200)
+        self.assertFalse(profile.data["is_active"])
+        self.assertEqual(self.client.get("/api/v1/broker/orders/").status_code, 403)
+        self.assertEqual(self.client.get("/api/v1/broker/dashboard/").status_code, 403)
+
+    def test_broker_finds_investor_by_client_id(self):
+        self.login("brk1")
+        self.assertEqual(self.client.get("/api/v1/broker/investors/INV1/").status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/broker/investors/INV1/portfolio/").status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/broker/investors/INV2/").status_code, 404)
+
+
+class Sprint2Tests(BaseCase):
+    """Trade-desk rules. Last close in the fixture is 101 (band 90.90 to 111.10)."""
+
+    def post(self, **overrides):
+        return self.client.post("/api/v1/trading/orders/", self.order_payload(**overrides), format="json")
+
+    def assert_refused(self, response, code):
+        self.assertEqual(response.status_code, 422, response.content)
+        self.assertEqual(response.data["code"], code)
+        order = Order.objects.get(pk=response.data["order_id"])
+        self.assertEqual(order.status, "REJECTED")
+        self.assertTrue(order.rejection_reason)
+
+    def test_fractional_quantity_refused_and_recorded(self):
+        self.login("inv1")
+        self.assert_refused(self.post(quantity="1.5"), "fractional_quantity")
+
+    def test_quantity_limit(self):
+        self.login("inv1")
+        self.assert_refused(self.post(quantity="10001", price="100.00"), "quantity_too_large")
+        self.assertEqual(self.post(quantity="10000", price="100.00").status_code, 201)
+
+    def test_value_limit(self):
+        self.login("inv1")
+        from unittest import mock
+        with mock.patch("trading.limits.MAX_ORDER_VALUE", Decimal("500")):
+            self.assert_refused(self.post(quantity="10", price="100.00"), "value_too_large")
+
+    def test_price_band(self):
+        self.login("inv1")
+        self.assert_refused(self.post(price="150.00"), "price_out_of_band")
+        self.assert_refused(self.post(price="50.00"), "price_out_of_band")
+        self.assertEqual(self.post(price="111.00").status_code, 201)
+
+    def test_gate_failures_are_not_recorded(self):
+        self.login("inv1")
+        response = self.post(trading_account=self.acc2.pk)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_rate_limit(self):
+        self.login("inv1")
+        for _ in range(5):
+            self.assertEqual(self.post(quantity="1").status_code, 201)
+        response = self.post(quantity="1")
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(Order.objects.count(), 5)
+
+    def test_open_order_limit(self):
+        self.login("inv1")
+        for _ in range(20):
+            Order.objects.create(
+                trading_account=self.acc1, security=self.sec, order_type="BUY",
+                quantity=1, price=100,
+            )
+        Order.objects.update(created_at=timezone.now() - timedelta(hours=1))
+        self.assert_refused(self.post(quantity="1"), "too_many_open_orders")
+
+    def test_broker_must_cover_security(self):
+        BrokerSecurityAssignment.objects.filter(broker=self.brk1, security=self.sec).update(is_active=False)
+        self.login("inv1")
+        response = self.post()
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_insufficient_holding_is_recorded_as_rejected(self):
+        self.login("inv1")
+        self.assert_refused(self.post(order_type="SELL", quantity="5"), "insufficient_holding")
+
+    def test_preview_refuses_without_recording(self):
+        self.login("inv1")
+        response = self.client.post(
+            "/api/v1/trading/orders/preview/", self.order_payload(price="150.00"), format="json"
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_broker_rejection_reason_is_stored(self):
+        self.login("inv1")
+        order_id = self.post().data["id"]
+        self.login("brk1")
+        self.client.post(f"/api/v1/broker/orders/{order_id}/reject/", {"reason": "No margin"}, format="json")
+        self.assertEqual(Order.objects.get(pk=order_id).rejection_reason, "No margin")
+
+
+@override_settings(TRADING_PIN_REQUIRED=True)
+class Sprint3PinTests(BaseCase):
+    def setUp(self):
+        super().setUp()
+        self.login("inv1")
+        self.set_pin("1234")
+
+    def set_pin(self, pin, password=PASSWORD):
+        return self.client.post("/api/v1/auth/pin/", {"password": password, "new_pin": pin}, format="json")
+
+    def authorize(self, pin="1234", **overrides):
+        data = self.order_payload(pin=pin, **overrides)
+        return self.client.post("/api/v1/trading/orders/authorize/", data, format="json")
+
+    def test_pin_is_hashed_and_me_reports_pin_set(self):
+        self.inv1.refresh_from_db()
+        self.assertNotEqual(self.inv1.pin_hash, "1234")
+        self.assertTrue(self.inv1.pin_hash)
+        self.assertTrue(self.client.get("/api/v1/auth/me/").data["investor"]["pin_set"])
+
+    def test_set_pin_needs_password_and_valid_format(self):
+        self.assertEqual(self.set_pin("5678", password="wrong").status_code, 400)
+        self.assertEqual(self.set_pin("12").status_code, 400)
+        self.assertEqual(self.set_pin("abcd").status_code, 400)
+        self.assertEqual(self.set_pin("5678").status_code, 200)
+
+    def test_order_without_authorization_refused(self):
+        response = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json")
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.data["code"], "authorization_required")
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_authorize_then_place_order(self):
+        auth = self.authorize()
+        self.assertEqual(auth.status_code, 200, auth.content)
+        response = self.client.post(
+            "/api/v1/trading/orders/",
+            self.order_payload(authorization_token=auth.data["authorization_token"]), format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+
+    def test_token_is_single_use(self):
+        token = self.authorize().data["authorization_token"]
+        payload = self.order_payload(authorization_token=token)
+        self.assertEqual(self.client.post("/api/v1/trading/orders/", payload, format="json").status_code, 201)
+        again = self.client.post("/api/v1/trading/orders/", payload, format="json")
+        self.assertEqual(again.status_code, 403)
+        self.assertEqual(again.data["code"], "authorization_used")
+
+    def test_token_bound_to_order_details(self):
+        token = self.authorize(quantity="5").data["authorization_token"]
+        response = self.client.post(
+            "/api/v1/trading/orders/",
+            self.order_payload(quantity="6", authorization_token=token), format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.data["code"], "authorization_mismatch")
+
+    def test_expired_token_refused(self):
+        from accounts.models import PinApproval
+        token = self.authorize().data["authorization_token"]
+        PinApproval.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        response = self.client.post(
+            "/api/v1/trading/orders/", self.order_payload(authorization_token=token), format="json"
+        )
+        self.assertEqual(response.data["code"], "authorization_expired")
+
+    def test_other_investors_token_refused(self):
+        token = self.authorize().data["authorization_token"]
+        self.login("inv2")
+        response = self.client.post(
+            "/api/v1/trading/orders/",
+            self.order_payload(trading_account=self.acc2.pk, authorization_token=token), format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_wrong_pin_counts_down_then_locks(self):
+        first = self.authorize(pin="0000")
+        self.assertEqual(first.status_code, 400)
+        self.assertEqual(int(first.data["attempts_remaining"]), 2)
+        self.assertEqual(int(self.authorize(pin="0000").data["attempts_remaining"]), 1)
+        locked = self.authorize(pin="0000")
+        self.assertEqual(locked.status_code, 423)
+        self.assertEqual(locked.data["code"], "pin_locked")
+        # Even the right PIN is refused while locked.
+        self.assertEqual(self.authorize().status_code, 423)
+
+    def test_lock_expires_and_right_pin_resets_counter(self):
+        for _ in range(3):
+            self.authorize(pin="0000")
+        Investor.objects.update(pin_locked_until=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self.authorize().status_code, 200)
+        self.assertEqual(int(self.authorize(pin="0000").data["attempts_remaining"]), 2)
+
+    def test_no_pin_set_refused(self):
+        Investor.objects.update(pin_hash="")
+        response = self.authorize()
+        self.assertEqual(response.data["code"], "pin_not_set")
+
+    def test_retry_with_request_id_needs_no_new_token(self):
+        token = self.authorize(request_id="r1").data["authorization_token"]
+        payload = self.order_payload(request_id="r1", authorization_token=token)
+        first = self.client.post("/api/v1/trading/orders/", payload, format="json")
+        retry = self.client.post("/api/v1/trading/orders/", payload, format="json")
+        self.assertEqual((first.status_code, retry.status_code), (201, 200))
+        self.assertEqual(first.data["id"], retry.data["id"])
+
+    def test_admin_action_clears_pin(self):
+        from accounts.admin import InvestorAdmin
+        from django.contrib.admin.sites import site
+        from unittest import mock
+        admin_obj = InvestorAdmin(Investor, site)
+        with mock.patch.object(admin_obj, "message_user"):
+            admin_obj.clear_pin(None, Investor.objects.filter(pk=self.inv1.pk))
+        self.inv1.refresh_from_db()
+        self.assertFalse(self.inv1.pin_set)
+
+
+class Sprint4BrokerTests(BaseCase):
+    def place(self, **o):
+        self.login("inv1")
+        order_id = self.client.post("/api/v1/trading/orders/", self.order_payload(**o), format="json").data["id"]
+        self.login("brk1")
+        return order_id
+
+    def test_activity_log_records_each_action(self):
+        oid = self.place()
+        self.client.post(f"/api/v1/broker/orders/{oid}/submit/")
+        self.client.post(f"/api/v1/broker/orders/{oid}/execute/", {}, format="json")
+        rows = self.client.get("/api/v1/broker/activity/").data["results"]
+        self.assertEqual([r["action"] for r in rows], ["EXECUTED", "SUBMITTED"])
+        self.assertEqual(rows[0]["client_id"], "INV1")
+
+    def test_reject_is_logged_with_reason(self):
+        oid = self.place()
+        self.client.post(f"/api/v1/broker/orders/{oid}/reject/", {"reason": "Bad price"}, format="json")
+        row = self.client.get("/api/v1/broker/activity/").data["results"][0]
+        self.assertEqual(row["action"], "REJECTED")
+        self.assertIn("Bad price", row["details"])
+
+    def test_activity_is_per_broker(self):
+        oid = self.place()
+        self.client.post(f"/api/v1/broker/orders/{oid}/submit/")
+        self.login("brk2")
+        self.assertEqual(self.client.get("/api/v1/broker/activity/").data["count"], 0)
+
+    def test_broker_notifications(self):
+        self.place()
+        items = self.client.get("/api/v1/broker/notifications/").data
+        self.assertEqual(items[0]["kind"], "ORDER")
+        self.assertIn("INV1", items[0]["message"])
+
+    def test_broker_market_data_limited_to_authorised(self):
+        self.login("brk1")
+        ok = self.client.get(f"/api/v1/broker/securities/{self.sec.pk}/market-data/")
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.data["count"], 3)
+        self.login("brk2")
+        self.assertEqual(self.client.get(f"/api/v1/broker/securities/{self.sec.pk}/market-data/").status_code, 404)
+
+    def test_trades_show_client_id(self):
+        oid = self.place()
+        self.client.post(f"/api/v1/broker/orders/{oid}/submit/")
+        self.client.post(f"/api/v1/broker/orders/{oid}/execute/", {}, format="json")
+        self.assertEqual(self.client.get("/api/v1/broker/trades/").data["results"][0]["client_id"], "INV1")
+        self.assertEqual(self.client.get("/api/v1/broker/transactions/").data["results"][0]["client_id"], "INV1")

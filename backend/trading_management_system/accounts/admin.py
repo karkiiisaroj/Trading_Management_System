@@ -17,6 +17,12 @@ class InvestorAdmin(admin.ModelAdmin):
     list_display = ("client_id", "user", "phone", "is_active", "created_at")
     search_fields = ("client_id", "user__username", "phone")
     list_filter = ("is_active",)
+    actions = ["clear_pin"]
+
+    @admin.action(description="Clear trading PIN and unlock (investor must set a new one)")
+    def clear_pin(self, request, queryset):
+        count = queryset.update(pin_hash="", pin_failed_attempts=0, pin_locked_until=None)
+        self.message_user(request, f"Cleared the PIN for {count} investor(s).")
 
 
 @admin.register(Broker)

@@ -23,3 +23,18 @@ class IsActiveBroker(BasePermission):
             return False
         profile = getattr(user, "broker_profile", None)
         return bool(profile and profile.is_active)
+
+
+class IsBrokerUser(BasePermission):
+    """Any broker with a profile, active or not (used for the profile endpoint)."""
+
+    message = "Broker access only."
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(
+            user
+            and user.is_authenticated
+            and user.role == User.Role.BROKER
+            and getattr(user, "broker_profile", None)
+        )

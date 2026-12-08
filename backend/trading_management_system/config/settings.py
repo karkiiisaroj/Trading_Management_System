@@ -114,3 +114,6 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
+
+# Orders need a single-use approval token obtained by entering the trading PIN.
+TRADING_PIN_REQUIRED = True

@@ -7,6 +7,8 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 
 from market.models import BrokerSecurityAssignment
 from notifications.models import Notification
+
+from .models import BrokerActivity
 from trading.models import Holding, Order, Trade, Transaction
 
 from .scope import managed_accounts
@@ -56,6 +58,12 @@ def _notify(order, title, message, kind=Notification.NotificationType.ORDER):
     )
 
 
+def _log(broker, order, action, details=""):
+    BrokerActivity.objects.create(
+        broker=broker, order=order, action=action, details=details[:255]
+    )
+
+
 @transaction.atomic
 def submit_order(*, broker, order_id):
     order = get_managed_order(broker, order_id, lock=True)
@@ -69,6 +77,8 @@ def submit_order(*, broker, order_id):
     order.status = Order.Status.SUBMITTED
     order.save(update_fields=["status", "updated_at"])
     _notify(order, "Order submitted", f"Your order #{order.pk} was submitted to the market.")
+    _log(broker, order, BrokerActivity.Action.SUBMITTED,
+         f"{order.order_type} {order.quantity:f} {order.security.symbol} @ {order.price}")
     return order
 
 
@@ -81,9 +91,12 @@ def reject_order(*, broker, order_id, reason=""):
         )
 
     order.status = Order.Status.REJECTED
-    order.save(update_fields=["status", "updated_at"])
+    order.rejection_reason = (reason or "")[:255]
+    order.save(update_fields=["status", "rejection_reason", "updated_at"])
     detail = f" Reason: {reason}" if reason else ""
     _notify(order, "Order rejected", f"Your order #{order.pk} was rejected.{detail}")
+    _log(broker, order, BrokerActivity.Action.REJECTED,
+         f"{order.security.symbol}: {reason}" if reason else order.security.symbol)
     return order
 
 
@@ -165,4 +178,6 @@ def execute_order(*, broker, order_id, quantity=None, execution_price=None):
         f"Your {order.order_type} order #{order.pk}: {quantity:f} {order.security.symbol} at {execution_price}.",
         kind=Notification.NotificationType.TRADE,
     )
+    _log(broker, order, BrokerActivity.Action.EXECUTED,
+         f"{quantity:f} {order.security.symbol} @ {execution_price}")
     return trade
