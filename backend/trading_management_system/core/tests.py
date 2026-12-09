@@ -782,3 +782,94 @@ class Sprint4BrokerTests(BaseCase):
         self.client.post(f"/api/v1/broker/orders/{oid}/execute/", {}, format="json")
         self.assertEqual(self.client.get("/api/v1/broker/trades/").data["results"][0]["client_id"], "INV1")
         self.assertEqual(self.client.get("/api/v1/broker/transactions/").data["results"][0]["client_id"], "INV1")
+
+
+class Sprint5IPOAllotmentTests(BaseCase):
+    def setUp(self):
+        super().setUp()
+        from ipo.models import IPOApplication
+        self.IPOApplication = IPOApplication
+        self.ipo = IPO.objects.create(
+            security=self.sec, issue_name="Allot IPO", issue_price=100, total_units=100,
+            minimum_units=10, maximum_units=100,
+            opening_date=timezone.localdate() - timedelta(days=1),
+            closing_date=timezone.localdate() + timedelta(days=1), status=IPO.Status.OPEN,
+        )
+        self.inv3 = make_investor("inv3", "INV3")
+
+    def apply(self, investor, units):
+        return self.IPOApplication.objects.create(investor=investor, ipo=self.ipo, requested_units=units)
+
+    def test_cannot_allot_an_open_ipo(self):
+        from ipo import services
+        with self.assertRaises(services.IPOError):
+            services.allot_ipo(self.ipo.pk)
+
+    def test_close_then_applications_refused(self):
+        from ipo import services
+        services.close_ipo(self.ipo.pk)
+        self.login("inv1")
+        response = self.client.post("/api/v1/ipo/applications/", {"ipo": self.ipo.pk, "requested_units": 10}, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_close_only_open(self):
+        from ipo import services
+        services.close_ipo(self.ipo.pk)
+        with self.assertRaises(services.IPOError):
+            services.close_ipo(self.ipo.pk)
+
+    def test_first_come_first_served_with_partial_and_none(self):
+        from ipo import services
+        a = self.apply(self.inv1, 60)
+        b = self.apply(self.inv2, 60)
+        c = self.apply(self.inv3, 10)
+        services.close_ipo(self.ipo.pk)
+        self.assertEqual(services.allot_ipo(self.ipo.pk), (1, 1, 1))
+        for app in (a, b, c):
+            app.refresh_from_db()
+        self.assertEqual((a.status, a.allotted_units), ("ALLOTTED", 60))
+        self.assertEqual((b.status, b.allotted_units), ("PARTIALLY_ALLOTTED", 40))
+        self.assertEqual((c.status, c.allotted_units), ("NOT_ALLOTTED", 0))
+        self.assertIsNotNone(a.processed_at)
+        self.ipo.refresh_from_db()
+        self.assertEqual(self.ipo.status, "COMPLETED")
+
+    def test_total_allotted_never_exceeds_supply(self):
+        from ipo import services
+        for inv in (self.inv1, self.inv2, self.inv3):
+            self.apply(inv, 50)
+        services.close_ipo(self.ipo.pk)
+        services.allot_ipo(self.ipo.pk)
+        total = sum(self.IPOApplication.objects.values_list("allotted_units", flat=True))
+        self.assertEqual(total, 100)
+
+    def test_allotment_runs_only_once(self):
+        from ipo import services
+        self.apply(self.inv1, 10)
+        services.close_ipo(self.ipo.pk)
+        services.allot_ipo(self.ipo.pk)
+        with self.assertRaises(services.IPOError):
+            services.allot_ipo(self.ipo.pk)
+
+    def test_investor_notified_and_sees_result(self):
+        from ipo import services
+        self.apply(self.inv1, 30)
+        services.close_ipo(self.ipo.pk)
+        services.allot_ipo(self.ipo.pk)
+        self.login("inv1")
+        notes = self.client.get("/api/v1/notifications/").data["results"]
+        self.assertTrue(any("allotted 30 units" in n["message"] for n in notes))
+        app = self.client.get("/api/v1/ipo/applications/").data["results"][0]
+        self.assertEqual((app["status"], app["allotted_units"]), ("ALLOTTED", 30))
+
+    def test_admin_actions_report_errors(self):
+        from django.contrib.admin.sites import site
+        from ipo.admin import IPOAdmin
+        from unittest import mock
+        admin_obj = IPOAdmin(IPO, site)
+        with mock.patch.object(admin_obj, "message_user") as msg:
+            admin_obj.allot_units(None, IPO.objects.filter(pk=self.ipo.pk))  # still OPEN
+            self.assertIn("close the IPO", msg.call_args[0][1])
+            admin_obj.close_applications(None, IPO.objects.filter(pk=self.ipo.pk))
+        self.ipo.refresh_from_db()
+        self.assertEqual(self.ipo.status, "CLOSED")
