@@ -33,6 +33,7 @@ from .serializers import (
     BrokerTransactionSerializer,
     ExecuteInputSerializer,
     RejectInputSerializer,
+    StatusUpdateSerializer,
 )
 
 
@@ -193,6 +194,30 @@ class OrderExecuteView(APIView):
             quantity=serializer.validated_data.get("quantity"),
             execution_price=serializer.validated_data.get("execution_price"),
         )
+        return Response(BrokerOrderSerializer(services.managed_orders(broker).get(pk=pk)).data)
+
+
+class OrderStatusView(APIView):
+    """Move an order to SUBMITTED, REJECTED or EXECUTED in one call."""
+
+    permission_classes = [IsActiveBroker]
+    serializer_class = StatusUpdateSerializer
+
+    @extend_schema(request=StatusUpdateSerializer, responses=BrokerOrderSerializer)
+    def post(self, request, pk):
+        broker = _broker(request)
+        serializer = StatusUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if data["status"] == "SUBMITTED":
+            services.submit_order(broker=broker, order_id=pk)
+        elif data["status"] == "REJECTED":
+            services.reject_order(broker=broker, order_id=pk, reason=data.get("reason", ""))
+        else:
+            services.execute_order(
+                broker=broker, order_id=pk,
+                quantity=data.get("quantity"), execution_price=data.get("execution_price"),
+            )
         return Response(BrokerOrderSerializer(services.managed_orders(broker).get(pk=pk)).data)
 
 

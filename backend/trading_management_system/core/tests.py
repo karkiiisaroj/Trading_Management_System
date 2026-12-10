@@ -873,3 +873,132 @@ class Sprint5IPOAllotmentTests(BaseCase):
             admin_obj.close_applications(None, IPO.objects.filter(pk=self.ipo.pk))
         self.ipo.refresh_from_db()
         self.assertEqual(self.ipo.status, "CLOSED")
+
+
+class Sprint6ImportTests(BaseCase):
+    HEADER = "symbol,date,open,high,low,close,volume,turnover\n"
+
+    def run_csv(self, body, **kw):
+        import os, tempfile
+        from market.scraper.pipeline import run_import
+        from market.scraper.sources import CsvFileSource
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8") as handle:
+            handle.write(body)
+        try:
+            return run_import(CsvFileSource(handle.name), **kw)
+        finally:
+            os.unlink(handle.name)
+
+    def test_inserts_new_rows_and_logs_run(self):
+        from market.models import ImportRun
+        report = self.run_csv(self.HEADER + "AAA,2026-01-05,100,110,95,105,1000,105000\n")
+        self.assertEqual((report.status, report.inserted), ("SUCCESS", 1))
+        data = MarketData.objects.get(security=self.sec, trading_date="2026-01-05")
+        self.assertEqual(data.close_price, Decimal("105.00"))
+        self.assertEqual(ImportRun.objects.get().status, "SUCCESS")
+
+    def test_rerun_is_idempotent_and_changed_rows_update(self):
+        row = "AAA,2026-01-05,100,110,95,105,1000,105000\n"
+        self.run_csv(self.HEADER + row)
+        again = self.run_csv(self.HEADER + row)
+        self.assertEqual((again.inserted, again.updated, again.unchanged), (0, 0, 1))
+        changed = self.run_csv(self.HEADER + "AAA,2026-01-05,100,110,95,106,1000,106000\n")
+        self.assertEqual(changed.updated, 1)
+        self.assertEqual(MarketData.objects.filter(security=self.sec, trading_date="2026-01-05").count(), 1)
+
+    def test_bad_rows_skipped_good_rows_saved(self):
+        body = self.HEADER + (
+            "AAA,2026-01-05,100,110,95,105,1000,105000\n"
+            "AAA,2026-01-06,100,90,95,105,1000,105000\n"   # low above high
+            "AAA,2026-01-07,100,110,95,105,1000,105000\n"
+            "AAA,2026-01-08,100,110,95,105,1000,105000\n"
+        )
+        report = self.run_csv(body)
+        self.assertEqual((report.status, report.inserted, report.skipped), ("PARTIAL", 3, 1))
+        self.assertIn("row 3", report.errors[0])
+
+    def test_unknown_symbol_is_never_created(self):
+        body = self.HEADER + (
+            "AAA,2026-01-05,100,110,95,105,1000,105000\n"
+            "AAA,2026-01-06,100,110,95,105,1000,105000\n"
+            "ZZZ,2026-01-05,100,110,95,105,1000,105000\n"
+        )
+        report = self.run_csv(body)
+        self.assertEqual(report.skipped, 1)
+        self.assertFalse(Security.objects.filter(symbol="ZZZ").exists())
+
+    def test_mostly_bad_file_is_aborted_and_saves_nothing(self):
+        before = MarketData.objects.count()
+        body = self.HEADER + (
+            "AAA,2026-01-05,100,110,95,105,1000,105000\n"
+            "AAA,not-a-date,100,110,95,105,1000,105000\n"
+            "AAA,2026-01-07,-1,110,95,105,1000,105000\n"
+        )
+        report = self.run_csv(body)
+        self.assertEqual(report.status, "FAILED")
+        self.assertEqual(MarketData.objects.count(), before)
+
+    def test_unreadable_source_changes_nothing(self):
+        from market.models import ImportRun
+        from market.scraper.pipeline import run_import
+        from market.scraper.sources import CsvFileSource
+        before = MarketData.objects.count()
+        report = run_import(CsvFileSource("/no/such/file.csv"))
+        self.assertEqual(report.status, "FAILED")
+        self.assertEqual(MarketData.objects.count(), before)
+        self.assertEqual(ImportRun.objects.get().status, "FAILED")
+
+    def test_future_date_and_comma_numbers(self):
+        from datetime import date
+        report = self.run_csv(
+            self.HEADER + 'AAA,2026-01-05,"1,000.50","1,100",950,"1,050",1000,\n'
+            "AAA,2999-01-01,100,110,95,105,1000,105000\n",
+            today=date(2026, 1, 31),
+        )
+        self.assertEqual((report.inserted, report.skipped), (1, 1))
+        data = MarketData.objects.get(security=self.sec, trading_date="2026-01-05")
+        self.assertEqual(data.open_price, Decimal("1000.50"))
+        self.assertEqual(data.turnover, Decimal("1050000.00"))  # computed: close x volume
+
+    def test_html_table_parser(self):
+        from market.scraper.sources import rows_from_html
+        html = ("<table><tr><th>Symbol</th><th>LTP</th></tr>"
+                "<tr><td>AAA</td><td>105</td></tr><tr><td>BBB</td><td>9</td></tr></table>")
+        rows = rows_from_html(html)
+        self.assertEqual(rows, [{"Symbol": "AAA", "LTP": "105"}, {"Symbol": "BBB", "LTP": "9"}])
+
+    def test_page_without_table_is_an_error(self):
+        from market.scraper.sources import SourceError, rows_from_html
+        with self.assertRaises(SourceError):
+            rows_from_html("<html><body>No table</body></html>")
+
+    def test_management_command(self):
+        import os, tempfile
+        from io import StringIO
+        from django.core.management import call_command
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as handle:
+            handle.write(self.HEADER + "AAA,2026-01-05,100,110,95,105,1000,105000\n")
+        out = StringIO()
+        call_command("import_market_data", csv=handle.name, stdout=out)
+        os.unlink(handle.name)
+        self.assertIn("1 added", out.getvalue())
+
+
+class StatusEndpointTests(BaseCase):
+    def test_status_endpoint_runs_the_whole_lifecycle(self):
+        self.login("inv1")
+        oid = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json").data["id"]
+        self.login("brk1")
+        url = f"/api/v1/broker/orders/{oid}/status/"
+        self.assertEqual(self.client.post(url, {"status": "SUBMITTED"}, format="json").data["status"], "SUBMITTED")
+        done = self.client.post(url, {"status": "EXECUTED"}, format="json")
+        self.assertEqual(done.data["status"], "EXECUTED")
+        self.assertEqual(self.client.post(url, {"status": "REJECTED"}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(url, {"status": "PENDING"}, format="json").status_code, 400)
+
+    def test_status_reject_with_reason(self):
+        self.login("inv1")
+        oid = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json").data["id"]
+        self.login("brk1")
+        self.client.post(f"/api/v1/broker/orders/{oid}/status/", {"status": "REJECTED", "reason": "No"}, format="json")
+        self.assertEqual(Order.objects.get(pk=oid).rejection_reason, "No")

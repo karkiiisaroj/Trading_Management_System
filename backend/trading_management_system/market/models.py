@@ -100,3 +100,28 @@ class BrokerSecurityAssignment(models.Model):
 
     def __str__(self):
         return f"{self.broker.broker_code} -> {self.security.symbol}"
+
+
+class ImportRun(models.Model):
+    """One run of the market-data import, kept as a history of what happened."""
+
+    class Status(models.TextChoices):
+        SUCCESS = "SUCCESS", "Success"
+        PARTIAL = "PARTIAL", "Partial (some rows skipped)"
+        FAILED = "FAILED", "Failed (nothing saved)"
+
+    source = models.CharField(max_length=300)
+    status = models.CharField(max_length=10, choices=Status.choices, blank=True)
+    inserted = models.PositiveIntegerField(default=0)
+    updated = models.PositiveIntegerField(default=0)
+    unchanged = models.PositiveIntegerField(default=0)
+    skipped = models.PositiveIntegerField(default=0)
+    message = models.TextField(blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-started_at", "-id"]
+
+    def __str__(self):
+        return f"{self.started_at:%Y-%m-%d %H:%M} {self.source} {self.status}"

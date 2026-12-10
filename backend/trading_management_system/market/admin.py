@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import BrokerSecurityAssignment, Company, MarketData, Security
+from .models import ImportRun, BrokerSecurityAssignment, Company, MarketData, Security
 
 
 @admin.register(Company)
@@ -36,3 +36,16 @@ class BrokerSecurityAssignmentAdmin(admin.ModelAdmin):
     search_fields = ("broker__broker_code", "security__symbol")
     list_filter = ("is_active",)
     autocomplete_fields = ("broker", "security")
+
+
+@admin.register(ImportRun)
+class ImportRunAdmin(admin.ModelAdmin):
+    list_display = ("started_at", "source", "status", "inserted", "updated", "skipped")
+    list_filter = ("status",)
+    readonly_fields = [f.name for f in ImportRun._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
