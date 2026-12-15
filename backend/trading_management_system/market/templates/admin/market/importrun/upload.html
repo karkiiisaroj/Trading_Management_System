@@ -1,0 +1,12 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div id="content-main">
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <p>Rows are checked first. Bad rows are skipped and listed. If more than half are bad, nothing is saved.</p>
+    <input type="submit" value="Import" class="default">
+    <a href="{% url 'admin:market_importrun_changelist' %}">Cancel</a>
+  </form>
+</div>
+{% endblock %}

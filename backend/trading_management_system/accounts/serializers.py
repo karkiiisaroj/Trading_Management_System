@@ -39,9 +39,18 @@ class InvestorProfileSerializer(serializers.ModelSerializer):
 
 
 class BrokerProfileSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source="user.username", read_only=True)
+    assigned_investors = serializers.SerializerMethodField()
+
     class Meta:
         model = Broker
-        fields = ["broker_code", "name", "phone", "email", "is_active", "created_at"]
+        fields = [
+            "broker_code", "name", "username", "phone", "email",
+            "assigned_investors", "is_active", "created_at",
+        ]
+
+    def get_assigned_investors(self, obj) -> int:
+        return obj.investor_assignments.filter(is_active=True).count()
 
 
 class MeSerializer(serializers.ModelSerializer):

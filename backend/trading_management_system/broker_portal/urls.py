@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     ActivityListView,
+    MarketDataListView,
     NotificationListView,
     SecurityMarketDataView,
     AccountListView,
@@ -30,6 +31,7 @@ urlpatterns = [
     path("accounts/", AccountListView.as_view(), name="broker-accounts"),
     path("securities/", SecurityListView.as_view(), name="broker-securities"),
     path("securities/<int:security_id>/market-data/", SecurityMarketDataView.as_view(), name="broker-security-market-data"),
+    path("market-data/", MarketDataListView.as_view(), name="broker-market-data"),
     path("activity/", ActivityListView.as_view(), name="broker-activity"),
     path("notifications/", NotificationListView.as_view(), name="broker-notifications"),
     path("orders/", OrderListView.as_view(), name="broker-orders"),

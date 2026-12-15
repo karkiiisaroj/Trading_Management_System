@@ -21,7 +21,7 @@ class SecuritySerializer(serializers.ModelSerializer):
         model = Security
         fields = [
             "id", "symbol", "name", "security_type", "isin", "company",
-            "last_close", "close_date", "change_percent",
+            "last_close", "close_date", "change_percent", "is_active",
         ]
 
     def get_change_percent(self, obj) -> float | None:
@@ -34,9 +34,11 @@ class SecuritySerializer(serializers.ModelSerializer):
 
 
 class MarketDataSerializer(serializers.ModelSerializer):
+    symbol = serializers.CharField(source="security.symbol", read_only=True)
+
     class Meta:
         model = MarketData
         fields = [
-            "id", "trading_date", "open_price", "high_price",
+            "id", "symbol", "trading_date", "open_price", "high_price",
             "low_price", "close_price", "volume", "turnover",
         ]

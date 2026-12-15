@@ -95,3 +95,22 @@ class HtmlTableSource:
 
     def fetch(self):
         return rows_from_html(_download(self.url))
+
+
+class UploadedCsvSource:
+    """A CSV the administrator uploaded in Django Admin."""
+
+    MAX_BYTES = 5_000_000
+
+    def __init__(self, uploaded_file):
+        self.file = uploaded_file
+        self.name = f"csv-upload: {getattr(uploaded_file, 'name', 'file')}"[:300]
+
+    def fetch(self):
+        if getattr(self.file, "size", 0) > self.MAX_BYTES:
+            raise SourceError("The file is larger than 5 MB.")
+        try:
+            text = self.file.read().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise SourceError("The file is not a UTF-8 text/CSV file.")
+        return list(csv.DictReader(io.StringIO(text)))

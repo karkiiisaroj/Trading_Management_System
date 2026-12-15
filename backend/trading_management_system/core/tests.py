@@ -1060,3 +1060,92 @@ class SecurityPriceFieldsTests(BaseCase):
         self.login("inv1")
         row = self.client.get(f"/api/v1/market/securities/{self.sec.pk}/").data
         self.assertEqual(row["last_close"], "101.00")
+
+
+class AdminCsvUploadTests(BaseCase):
+    def setUp(self):
+        super().setUp()
+        self.admin_user = User.objects.create_superuser("root", "r@x.com", PASSWORD)
+        self.client.force_login(self.admin_user)  # session login for the admin site
+
+    def upload(self, text, name="p.csv"):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        return self.client.post(
+            "/admin/market/importrun/upload/",
+            {"file": SimpleUploadedFile(name, text.encode())}, follow=True,
+        )
+
+    def test_upload_page_and_button_render(self):
+        self.assertContains(self.client.get("/admin/market/importrun/upload/"), "CSV file")
+        self.assertContains(self.client.get("/admin/market/importrun/"), "Import from CSV")
+
+    def test_upload_imports_rows(self):
+        header = "symbol,date,open,high,low,close,volume\n"
+        response = self.upload(header + "AAA,2026-01-05,100,110,95,105,1000\n")
+        self.assertContains(response, "1 added")
+        self.assertTrue(MarketData.objects.filter(security=self.sec, trading_date="2026-01-05").exists())
+
+    def test_bad_upload_saves_nothing_and_says_so(self):
+        before = MarketData.objects.count()
+        response = self.upload("not,a,price,file\n1,2,3,4\n")
+        self.assertContains(response, "FAILED")
+        self.assertEqual(MarketData.objects.count(), before)
+
+    def test_non_staff_cannot_upload(self):
+        self.client.logout()
+        self.login("inv1")
+        self.assertIn(self.client.get("/admin/market/importrun/upload/").status_code, (302, 403))
+
+
+class BrokerScreenFieldsTests(BaseCase):
+    def test_profile_has_username_and_investor_count(self):
+        self.login("brk1")
+        data = self.client.get("/api/v1/broker/profile/").data
+        self.assertEqual(data["username"], "brk1")
+        self.assertEqual(data["assigned_investors"], 1)
+
+    def test_investor_row_has_account_email_and_counts(self):
+        self.login("brk1")
+        row = self.client.get("/api/v1/broker/investors/").data["results"][0]
+        self.assertEqual(row["account_number"], "A1")
+        self.assertIn("email", row)
+        self.assertIsNotNone(row["assigned_since"])
+        self.assertEqual(row["holdings_count"], 0)
+        detail = self.client.get("/api/v1/broker/investors/INV1/").data
+        self.assertEqual(detail["account_number"], "A1")
+
+    def test_account_row_counts_open_orders(self):
+        self.login("inv1")
+        self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json")
+        self.login("brk1")
+        row = self.client.get("/api/v1/broker/accounts/").data["results"][0]
+        self.assertEqual(row["open_orders"], 1)
+        self.assertEqual(row["client_id"], "INV1")
+        self.assertTrue(row["investor_name"])
+
+    def test_dashboard_counts_securities(self):
+        self.login("brk1")
+        self.assertEqual(self.client.get("/api/v1/broker/dashboard/").data["securities"], 1)
+
+    def test_broker_securities_have_last_close_and_active(self):
+        self.login("brk1")
+        row = self.client.get("/api/v1/broker/securities/").data["results"][0]
+        self.assertEqual(row["last_close"], "101.00")
+        self.assertTrue(row["is_active"])
+
+    def test_broker_market_data_all_securities_with_symbol_filter(self):
+        self.login("brk1")
+        data = self.client.get("/api/v1/broker/market-data/").data
+        self.assertEqual(data["count"], 3)
+        self.assertEqual(data["results"][0]["symbol"], "AAA")
+        none = self.client.get("/api/v1/broker/market-data/?symbol=ZZZ").data
+        self.assertEqual(none["count"], 0)
+        self.login("brk2")
+        self.assertEqual(self.client.get("/api/v1/broker/market-data/").data["count"], 0)
+
+    def test_orders_filter_by_client_id(self):
+        self.login("inv1")
+        self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json")
+        self.login("brk1")
+        self.assertEqual(self.client.get("/api/v1/broker/orders/?client_id=INV1").data["count"], 1)
+        self.assertEqual(self.client.get("/api/v1/broker/orders/?client_id=INV2").data["count"], 0)

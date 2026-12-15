@@ -13,6 +13,7 @@ from core.permissions import IsActiveBroker, IsBrokerUser
 from market.serializers import SecuritySerializer
 from trading.models import Order, Trade, TradingAccount, Transaction
 from market.models import MarketData
+from market.views import _with_last_close
 from market.serializers import MarketDataSerializer
 from core.pagination import HistoricalDataPagination
 from market.filters import MarketDataFilter
@@ -59,6 +60,7 @@ class DashboardView(APIView):
                 "trades_today": Trade.objects.filter(
                     order__trading_account__in=accounts, executed_at__date=today
                 ).count(),
+                "securities": authorised_securities(broker).count(),
             }
         )
 
@@ -97,7 +99,10 @@ class InvestorDetailView(APIView):
 
     @extend_schema(responses=BrokerInvestorSerializer)
     def get(self, request, ref):
-        return Response(BrokerInvestorSerializer(_find_investor(_broker(request), ref)).data)
+        investor = _find_investor(_broker(request), ref)
+        return Response(
+            BrokerInvestorSerializer(investor, context={"request": request}).data
+        )
 
 
 class InvestorPortfolioView(APIView):
@@ -129,7 +134,7 @@ class SecurityListView(ListAPIView):
         if getattr(self, "swagger_fake_view", False):
             from market.models import Security
             return Security.objects.none()
-        return authorised_securities(_broker(self.request)).order_by("symbol")
+        return _with_last_close(authorised_securities(_broker(self.request))).order_by("symbol")
 
 
 class OrderListView(ListAPIView):
@@ -141,7 +146,11 @@ class OrderListView(ListAPIView):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Order.objects.none()
-        return services.managed_orders(_broker(self.request))
+        queryset = services.managed_orders(_broker(self.request))
+        client_id = self.request.query_params.get("client_id")
+        if client_id:
+            queryset = queryset.filter(trading_account__investor__client_id=client_id)
+        return queryset
 
 
 class OrderDetailView(RetrieveAPIView):
@@ -313,3 +322,24 @@ class NotificationListView(APIView):
             })
         items.sort(key=lambda i: i["time"], reverse=True)
         return Response(BrokerNotificationSerializer(items[:30], many=True).data)
+
+
+class MarketDataListView(ListAPIView):
+    """Price history of every security this broker is authorised for."""
+
+    serializer_class = MarketDataSerializer
+    permission_classes = [IsActiveBroker]
+    pagination_class = HistoricalDataPagination
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = MarketDataFilter
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return MarketData.objects.none()
+        queryset = MarketData.objects.filter(
+            security__in=authorised_securities(_broker(self.request))
+        ).select_related("security")
+        symbol = self.request.query_params.get("symbol")
+        if symbol:
+            queryset = queryset.filter(security__symbol__iexact=symbol)
+        return queryset.order_by("-trading_date", "security__symbol")
