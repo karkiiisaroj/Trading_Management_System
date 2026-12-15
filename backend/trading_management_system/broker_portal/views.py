@@ -198,7 +198,7 @@ class OrderExecuteView(APIView):
 
 
 class OrderStatusView(APIView):
-    """Move an order to SUBMITTED, REJECTED or EXECUTED in one call."""
+    """Move an order to a new status in one call (the app's status dialog)."""
 
     permission_classes = [IsActiveBroker]
     serializer_class = StatusUpdateSerializer
@@ -209,15 +209,11 @@ class OrderStatusView(APIView):
         serializer = StatusUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        if data["status"] == "SUBMITTED":
-            services.submit_order(broker=broker, order_id=pk)
-        elif data["status"] == "REJECTED":
-            services.reject_order(broker=broker, order_id=pk, reason=data.get("reason", ""))
-        else:
-            services.execute_order(
-                broker=broker, order_id=pk,
-                quantity=data.get("quantity"), execution_price=data.get("execution_price"),
-            )
+        services.apply_status(
+            broker=broker, order_id=pk, new_status=data["status"],
+            reason=data.get("reason", ""), quantity=data.get("quantity"),
+            execution_price=data.get("execution_price"),
+        )
         return Response(BrokerOrderSerializer(services.managed_orders(broker).get(pk=pk)).data)
 
 

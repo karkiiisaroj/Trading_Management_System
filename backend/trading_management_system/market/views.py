@@ -1,3 +1,4 @@
+from django.db.models import OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter
@@ -11,10 +12,24 @@ from .models import MarketData, Security
 from .serializers import MarketDataSerializer, SecuritySerializer
 
 
+def _with_last_close(queryset):
+    """Adds last_close, close_date and previous_close without one query per row."""
+    latest = MarketData.objects.filter(security=OuterRef("pk")).order_by("-trading_date")
+    before = MarketData.objects.filter(
+        security=OuterRef("pk"), trading_date__lt=OuterRef("close_date")
+    ).order_by("-trading_date")
+    return queryset.annotate(
+        last_close=Subquery(latest.values("close_price")[:1]),
+        close_date=Subquery(latest.values("trading_date")[:1]),
+    ).annotate(previous_close=Subquery(before.values("close_price")[:1]))
+
+
 def available_securities():
-    return Security.objects.filter(
-        is_active=True, company__is_active=True
-    ).select_related("company")
+    return _with_last_close(
+        Security.objects.filter(
+            is_active=True, company__is_active=True
+        ).select_related("company")
+    )
 
 
 class SecurityListView(ListAPIView):

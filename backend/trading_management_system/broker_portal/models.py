@@ -8,6 +8,7 @@ class BrokerActivity(models.Model):
         SUBMITTED = "SUBMITTED", "Order submitted"
         REJECTED = "REJECTED", "Order rejected"
         EXECUTED = "EXECUTED", "Trade executed"
+        CANCELLED = "CANCELLED", "Order cancelled"
 
     broker = models.ForeignKey(
         "accounts.Broker", on_delete=models.PROTECT, related_name="activities"

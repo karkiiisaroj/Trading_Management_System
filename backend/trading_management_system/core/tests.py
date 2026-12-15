@@ -996,9 +996,67 @@ class StatusEndpointTests(BaseCase):
         self.assertEqual(self.client.post(url, {"status": "REJECTED"}, format="json").status_code, 400)
         self.assertEqual(self.client.post(url, {"status": "PENDING"}, format="json").status_code, 400)
 
+    def place_order(self, **o):
+        self.login("inv1")
+        oid = self.client.post("/api/v1/trading/orders/", self.order_payload(**o), format="json").data["id"]
+        self.login("brk1")
+        return oid, f"/api/v1/broker/orders/{oid}/status/"
+
+    def test_pending_goes_straight_to_executed(self):
+        oid, url = self.place_order()
+        done = self.client.post(url, {"status": "EXECUTED"}, format="json")
+        self.assertEqual(done.data["status"], "EXECUTED", done.content)
+        self.assertEqual(Trade.objects.get(order_id=oid).quantity, Decimal("10"))
+
+    def test_partial_fills_half_then_executed_fills_rest(self):
+        oid, url = self.place_order(quantity="9")
+        part = self.client.post(url, {"status": "PARTIALLY_EXECUTED"}, format="json")
+        self.assertEqual(part.data["status"], "PARTIALLY_EXECUTED", part.content)
+        self.assertEqual(Trade.objects.get(order_id=oid).quantity, Decimal("4"))
+        done = self.client.post(url, {"status": "EXECUTED"}, format="json")
+        self.assertEqual(done.data["status"], "EXECUTED")
+        self.assertEqual(sum(t.quantity for t in Trade.objects.filter(order_id=oid)), Decimal("9"))
+
+    def test_broker_can_cancel_pending_and_partial_not_final(self):
+        oid, url = self.place_order()
+        self.assertEqual(self.client.post(url, {"status": "CANCELLED", "reason": "Client asked"}, format="json").data["status"], "CANCELLED")
+        self.assertEqual(self.client.post(url, {"status": "EXECUTED"}, format="json").status_code, 400)
+        oid2, url2 = self.place_order(quantity="8")
+        self.client.post(url2, {"status": "PARTIALLY_EXECUTED"}, format="json")
+        self.assertEqual(self.client.post(url2, {"status": "CANCELLED"}, format="json").data["status"], "CANCELLED")
+        actions = [a.action for a in __import__("broker_portal.models", fromlist=["x"]).BrokerActivity.objects.filter(order_id=oid2)]
+        self.assertIn("CANCELLED", actions)
+
+    def test_partial_cannot_be_rejected(self):
+        oid, url = self.place_order(quantity="8")
+        self.client.post(url, {"status": "PARTIALLY_EXECUTED"}, format="json")
+        self.assertEqual(self.client.post(url, {"status": "REJECTED"}, format="json").status_code, 400)
+
     def test_status_reject_with_reason(self):
         self.login("inv1")
         oid = self.client.post("/api/v1/trading/orders/", self.order_payload(), format="json").data["id"]
         self.login("brk1")
         self.client.post(f"/api/v1/broker/orders/{oid}/status/", {"status": "REJECTED", "reason": "No"}, format="json")
         self.assertEqual(Order.objects.get(pk=oid).rejection_reason, "No")
+
+
+class SecurityPriceFieldsTests(BaseCase):
+    def test_security_list_has_last_close_and_change(self):
+        self.login("inv1")
+        row = self.client.get("/api/v1/market/securities/").data["results"][0]
+        # Fixture closes: yesterday 101, two days ago 102, three days ago 103.
+        self.assertEqual(row["last_close"], "101.00")
+        self.assertEqual(row["change_percent"], round((101 - 102) / 102 * 100, 2))
+        self.assertIsNotNone(row["close_date"])
+
+    def test_security_without_history_has_nulls(self):
+        MarketData.objects.all().delete()
+        self.login("inv1")
+        row = self.client.get("/api/v1/market/securities/").data["results"][0]
+        self.assertIsNone(row["last_close"])
+        self.assertIsNone(row["change_percent"])
+
+    def test_detail_has_fields_too(self):
+        self.login("inv1")
+        row = self.client.get(f"/api/v1/market/securities/{self.sec.pk}/").data
+        self.assertEqual(row["last_close"], "101.00")

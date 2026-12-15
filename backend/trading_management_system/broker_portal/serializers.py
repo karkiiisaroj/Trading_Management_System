@@ -101,9 +101,11 @@ class BrokerNotificationSerializer(serializers.Serializer):
 
 
 class StatusUpdateSerializer(serializers.Serializer):
-    """One call for the app's status dialog: SUBMITTED, REJECTED or EXECUTED."""
+    """One call for the app's status dialog."""
 
-    status = serializers.ChoiceField(choices=["SUBMITTED", "REJECTED", "EXECUTED"])
+    status = serializers.ChoiceField(
+        choices=["SUBMITTED", "PARTIALLY_EXECUTED", "EXECUTED", "CANCELLED", "REJECTED"]
+    )
     reason = serializers.CharField(max_length=200, required=False, allow_blank=True)
     quantity = serializers.DecimalField(
         max_digits=18, decimal_places=4, min_value=Decimal("0.0001"), required=False

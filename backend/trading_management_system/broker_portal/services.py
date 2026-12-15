@@ -181,3 +181,64 @@ def execute_order(*, broker, order_id, quantity=None, execution_price=None):
     _log(broker, order, BrokerActivity.Action.EXECUTED,
          f"{quantity:f} {order.security.symbol} @ {execution_price}")
     return trade
+
+
+@transaction.atomic
+def cancel_order_by_broker(*, broker, order_id, reason=""):
+    """The broker cancels an order that is not final (also after a partial fill)."""
+    order = get_managed_order(broker, order_id, lock=True)
+    if order.status not in (
+        Order.Status.PENDING, Order.Status.SUBMITTED, Order.Status.PARTIALLY_EXECUTED
+    ):
+        raise ValidationError(
+            {"status": f"An order with status {order.status} cannot be cancelled."}
+        )
+    order.status = Order.Status.CANCELLED
+    order.save(update_fields=["status", "updated_at"])
+    detail = f" Reason: {reason}" if reason else ""
+    _notify(order, "Order cancelled", f"Your order #{order.pk} was cancelled by your broker.{detail}")
+    _log(broker, order, BrokerActivity.Action.CANCELLED,
+         f"{order.security.symbol}: {reason}" if reason else order.security.symbol)
+    return order
+
+
+# Which status each status may move to (matches the Flutter app's dialog).
+ALLOWED_MOVES = {
+    Order.Status.PENDING: {"SUBMITTED", "PARTIALLY_EXECUTED", "EXECUTED", "CANCELLED", "REJECTED"},
+    Order.Status.SUBMITTED: {"PARTIALLY_EXECUTED", "EXECUTED", "CANCELLED", "REJECTED"},
+    Order.Status.PARTIALLY_EXECUTED: {"EXECUTED", "CANCELLED"},
+}
+
+
+@transaction.atomic
+def apply_status(*, broker, order_id, new_status, reason="", quantity=None, execution_price=None):
+    """One call for the status dialog.
+
+    EXECUTED / PARTIALLY_EXECUTED on a PENDING order submits it first. With no
+    quantity, EXECUTED fills what remains and PARTIALLY_EXECUTED fills half of
+    it (at least 1 unit, whole units only).
+    """
+    order = get_managed_order(broker, order_id, lock=True)
+    if new_status not in ALLOWED_MOVES.get(order.status, set()):
+        raise ValidationError(
+            {"status": f"A {order.status} order cannot be changed to {new_status}."}
+        )
+
+    if new_status == "SUBMITTED":
+        return submit_order(broker=broker, order_id=order_id)
+    if new_status == "REJECTED":
+        return reject_order(broker=broker, order_id=order_id, reason=reason)
+    if new_status == "CANCELLED":
+        return cancel_order_by_broker(broker=broker, order_id=order_id, reason=reason)
+
+    if order.status == Order.Status.PENDING:
+        submit_order(broker=broker, order_id=order_id)
+
+    if new_status == "PARTIALLY_EXECUTED" and quantity is None:
+        filled = Trade.objects.filter(order=order).aggregate(t=Sum("quantity"))["t"] or Decimal("0")
+        remaining = order.quantity - filled
+        quantity = max(Decimal("1"), (remaining / 2).to_integral_value(rounding="ROUND_FLOOR"))
+        quantity = min(quantity, remaining)
+    return execute_order(
+        broker=broker, order_id=order_id, quantity=quantity, execution_price=execution_price
+    )
