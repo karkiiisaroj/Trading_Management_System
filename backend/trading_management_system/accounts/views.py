@@ -1,14 +1,25 @@
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from core.permissions import IsActiveInvestor
 
 from . import pin as pin_service
-from .serializers import LoginSerializer, MeSerializer, SetPinSerializer
+from drf_spectacular.utils import extend_schema
+
+from .serializers import (
+    ChangePasswordSerializer,
+    LoginSerializer,
+    MeSerializer,
+    SetPinSerializer,
+    TokenPairSerializer,
+)
 
 
 class LoginView(TokenObtainPairView):
@@ -62,3 +73,43 @@ class SetPinView(APIView):
             new_pin=serializer.validated_data["new_pin"],
         )
         return Response({"detail": "Trading PIN saved."})
+
+
+class ChangePasswordView(APIView):
+    """Any signed-in user changes their own password.
+
+    Every other session is signed out: all refresh tokens are blacklisted and a
+    fresh pair is returned for the device that made the request.
+    """
+
+    serializer_class = ChangePasswordSerializer
+
+    @extend_schema(request=ChangePasswordSerializer, responses=TokenPairSerializer)
+    def post(self, request):
+        serializer = ChangePasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = request.user
+        if not user.check_password(serializer.validated_data["current_password"]):
+            return Response(
+                {"current_password": ["The current password is incorrect."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        new_password = serializer.validated_data["new_password"]
+        try:
+            validate_password(new_password, user)
+        except DjangoValidationError as error:
+            return Response(
+                {"new_password": list(error.messages)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        user.set_password(new_password)
+        user.save(update_fields=["password"])
+
+        for outstanding in OutstandingToken.objects.filter(user=user):
+            try:
+                RefreshToken(outstanding.token).blacklist()
+            except TokenError:
+                pass  # already blacklisted or expired
+
+        token = LoginSerializer.get_token(user)
+        return Response({"access": str(token.access_token), "refresh": str(token)})

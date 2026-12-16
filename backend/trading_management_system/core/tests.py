@@ -1149,3 +1149,40 @@ class BrokerScreenFieldsTests(BaseCase):
         self.login("brk1")
         self.assertEqual(self.client.get("/api/v1/broker/orders/?client_id=INV1").data["count"], 1)
         self.assertEqual(self.client.get("/api/v1/broker/orders/?client_id=INV2").data["count"], 0)
+
+
+class ChangePasswordTests(BaseCase):
+    URL = "/api/v1/auth/password/"
+
+    def test_wrong_current_password_refused(self):
+        self.login("inv1")
+        response = self.client.post(self.URL, {"current_password": "nope", "new_password": "Brand-New-77x"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("current_password", response.data)
+
+    def test_weak_new_password_refused(self):
+        self.login("inv1")
+        for weak in ("12345678", "short", "password"):
+            response = self.client.post(self.URL, {"current_password": PASSWORD, "new_password": weak}, format="json")
+            self.assertEqual(response.status_code, 400, weak)
+            self.assertIn("new_password", response.data)
+
+    def test_change_works_old_password_stops_and_new_tokens_work(self):
+        self.login("inv1")
+        old_refresh = self.client.post("/api/v1/auth/login/", {"username": "inv1", "password": PASSWORD}, format="json").data["refresh"]
+        response = self.client.post(self.URL, {"current_password": PASSWORD, "new_password": "Brand-New-77x"}, format="json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn("access", response.data)
+        # The new tokens work.
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
+        self.assertEqual(self.client.get("/api/v1/auth/me/").status_code, 200)
+        # Old password no longer logs in; the new one does.
+        self.client.credentials()
+        self.assertEqual(self.client.post("/api/v1/auth/login/", {"username": "inv1", "password": PASSWORD}, format="json").status_code, 401)
+        self.assertEqual(self.client.post("/api/v1/auth/login/", {"username": "inv1", "password": "Brand-New-77x"}, format="json").status_code, 200)
+        # An older refresh token is dead.
+        self.assertEqual(self.client.post("/api/v1/auth/refresh/", {"refresh": old_refresh}, format="json").status_code, 401)
+
+    def test_needs_sign_in(self):
+        self.client.credentials()
+        self.assertEqual(self.client.post(self.URL, {"current_password": "a", "new_password": "b"}, format="json").status_code, 401)

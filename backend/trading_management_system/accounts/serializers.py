@@ -72,3 +72,13 @@ class MeSerializer(serializers.ModelSerializer):
 class SetPinSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
     new_pin = serializers.CharField(write_only=True, max_length=6)
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    current_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True)
+
+
+class TokenPairSerializer(serializers.Serializer):
+    access = serializers.CharField()
+    refresh = serializers.CharField()
