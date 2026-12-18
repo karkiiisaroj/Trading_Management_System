@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/network/api_client.dart';
 import '../broker/data/broker_models.dart';
+import '../investor/investor/portfolio/investor_portfolio_screen.dart';
 import '../investor/investor/trades/select/trade_select_screen.dart';
 import 'trade_desk.dart';
 
@@ -33,6 +34,18 @@ class ApiTradeDesk extends TradeDesk {
   final Map<String, DeskSecurity> _secs = {};
   final Map<String, OrderMeta> _metas = {};
   List<TradeSecurity> _catalog = [];
+  List<PortfolioHolding> _portfolio = [];
+  double _portfolioValue = 0;
+  double _portfolioGain = 0;
+
+  /// Holdings for the portfolio screen, with their cost basis.
+  List<PortfolioHolding> get portfolioHoldings => List.unmodifiable(_portfolio);
+
+  /// Total market value (last available close, not live prices).
+  double get portfolioValue => _portfolioValue;
+
+  /// Gain of market value over what was invested, in percent.
+  double get portfolioGainPercent => _portfolioGain;
 
   /// Securities for the market and trade screens.
   List<TradeSecurity> get catalog => List.unmodifiable(_catalog);
@@ -44,16 +57,21 @@ class ApiTradeDesk extends TradeDesk {
   Future<void> load(String clientId) async {
     _clientId = clientId;
 
-    final results = await Future.wait([
-      _all('/trading/accounts/'),
-      _all('/market/securities/'),
-      _all('/trading/holdings/'),
-      _all('/trading/orders/'),
-      _all('/trading/trades/'),
-    ]);
+    // Start every request at once, then wait for each answer.
+    final accountsCall = _all('/trading/accounts/');
+    final securitiesCall = _all('/market/securities/');
+    final portfolioCall = _api.get('/trading/portfolio/');
+    final ordersCall = _all('/trading/orders/');
+    final tradesCall = _all('/trading/trades/');
+
+    final accountRows = await accountsCall;
+    final securityRows = await securitiesCall;
+    final portfolio = await portfolioCall as Map<String, dynamic>;
+    final orderRows = await ordersCall;
+    final tradeRows = await tradesCall;
 
     _accounts = [
-      for (final a in results[0])
+      for (final a in accountRows)
         DeskAccount(
           accountNumber: a['account_number'] as String,
           brokerCode: a['broker_code'] as String,
@@ -64,7 +82,7 @@ class ApiTradeDesk extends TradeDesk {
 
     _secs.clear();
     _catalog = [];
-    for (final s in results[1]) {
+    for (final s in securityRows) {
       final symbol = s['symbol'] as String;
       final close = _num(s['last_close']);
       _secs[symbol] = DeskSecurity(symbol: symbol, lastClose: close);
@@ -81,19 +99,34 @@ class ApiTradeDesk extends TradeDesk {
       ));
     }
 
+    final summary = portfolio['summary'] as Map<String, dynamic>;
     _held.clear();
-    for (final h in results[2]) {
+    _portfolio = [];
+    for (final h in (portfolio['holdings'] as List).cast<Map<String, dynamic>>()) {
       final units = _num(h['quantity']).floor();
-      if (units > 0) _held[h['symbol'] as String] = units;
+      if (units <= 0) continue;
+      final symbol = h['symbol'] as String;
+      _held[symbol] = units;
+      _portfolio.add(PortfolioHolding(
+        symbol: symbol,
+        company: '${h['security_name']}',
+        quantity: units,
+        averageCost: _num(h['average_cost']),
+      ));
     }
+    _portfolioValue = _num(summary['total_market_value']);
+    final invested = _num(summary['total_invested']);
+    _portfolioGain = (invested > 0 && _portfolioValue > 0)
+        ? (_portfolioValue - invested) / invested * 100
+        : 0;
 
     _metas.clear();
     _orderList = [
-      for (final o in results[3]) _order(o),
+      for (final o in orderRows) _order(o),
     ];
     final byNumber = {for (final o in _orderList) o.orderNumber: o};
     _tradeList = [
-      for (final t in results[4]) _trade(t, byNumber),
+      for (final t in tradeRows) _trade(t, byNumber),
     ];
 
     notifyListeners();
@@ -109,6 +142,9 @@ class ApiTradeDesk extends TradeDesk {
     _secs.clear();
     _metas.clear();
     _catalog = [];
+    _portfolio = [];
+    _portfolioValue = 0;
+    _portfolioGain = 0;
     notifyListeners();
   }
 
